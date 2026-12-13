@@ -10,7 +10,7 @@ TradingView-larm  ->  webhook (det här programmet)  ->  riskregler  ->  IG:s AP
 
 ## Kom igång
 
-1. Installera Python 3.11 eller senare.
+1. Installera Python 3.9 eller senare (finns redan på en Mac).
 2. I den här mappen:
    ```
    python3 -m venv .venv
