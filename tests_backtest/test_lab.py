@@ -2,9 +2,13 @@
 import datetime as dt
 
 import pandas as pd
+import pytest
 
 from backtest import html_report, report
-from test_backtest import two_days
+from backtest.data import NY, rth_bars
+from backtest.download import parse_day
+from backtest.lab import devdata
+from test_backtest import encode, make_bars, two_days
 
 # --- kostnad i procent av priset, och regeln om hela år ---
 
@@ -91,3 +95,99 @@ def test_cli_uses_the_percent_cost_when_no_flag_is_given(tmp_path, monkeypatch, 
     assert "Normal kostnad (0,012 % av priset): 1 affärer" in out
     assert "minst 70% av hela år plus: inga hela år" in out              # två dagars data har inget helt år
     assert "0,012 % av priset" in (tmp_path / "gap_utveckling.html").read_text()
+
+
+# --- utvecklingsfilen och spärren mot osedd data ---
+
+
+def bi5(day, price):
+    """En dagsfil med 30 minutstaplar från 09:30 New York-tid."""
+    start = pd.Timestamp(f"{day} 09:30", tz=NY).tz_convert("UTC")
+    first = start.hour * 3600 + start.minute * 60
+    return encode([(first + 60 * i, (price, price, price - 1, price + 1), 1.0) for i in range(30)])
+
+
+def locked_bars():
+    bars = make_bars([(100, 101, 99, 100)] * 2, day="2025-12-01", start="09:30")[["open", "high", "low", "close", "date"]]
+    bars["volume"] = 1.0
+    return bars
+
+
+def test_build_never_opens_files_after_the_cutoff(tmp_path):
+    (tmp_path / "2025-11-28.bi5").write_bytes(bi5(dt.date(2025, 11, 28), 25000.0))
+    (tmp_path / "2025-12-01.bi5").write_bytes(b"inte lzma")           # skulle krascha om den lästes
+    meta = devdata.build(tmp_path, tmp_path / "dev.csv.gz")
+    assert meta["last"] == "2025-11-28" and meta["days"] == 1
+
+
+def test_build_stops_if_a_later_date_slips_through(tmp_path, monkeypatch):
+    f = tmp_path / "x.bi5"
+    f.write_bytes(bi5(dt.date(2025, 12, 1), 25000.0))
+    monkeypatch.setattr(devdata, "day_files", lambda raw_dir, start=None: [(dt.date(2025, 12, 1), f)])
+    with pytest.raises(devdata.LockedDataError):
+        devdata.build(tmp_path, tmp_path / "dev.csv.gz")
+    assert not (tmp_path / "dev.csv.gz").exists()
+
+
+def test_load_refuses_a_file_with_later_dates(tmp_path):
+    devdata.save(locked_bars(), tmp_path / "dev.csv.gz")
+    with pytest.raises(devdata.LockedDataError):
+        devdata.load(tmp_path / "dev.csv.gz")
+
+
+def test_build_and_load_give_the_same_bars_as_rth_bars(tmp_path):
+    day = dt.date(2025, 11, 26)
+    (tmp_path / "2025-11-26.bi5").write_bytes(bi5(day, 25000.0))
+    devdata.build(tmp_path, tmp_path / "dev.csv.gz")
+    got = devdata.load(tmp_path / "dev.csv.gz")
+    want = rth_bars(parse_day(bi5(day, 25000.0), day))
+    assert list(got.index) == list(want.index) and str(got.index.tz) == NY
+    assert got[["open", "high", "low", "close"]].values.tolist() == want[["open", "high", "low", "close"]].values.tolist()
+    assert list(got["date"]) == [day] * len(got) and list(got.columns) == list(want.columns)
+
+
+def test_build_lists_missing_weekdays_but_not_holidays(tmp_path):
+    for d in ("2025-11-24", "2025-11-26", "2025-11-28"):              # 25:e saknas, 27:e är Thanksgiving
+        (tmp_path / f"{d}.bi5").write_bytes(bi5(dt.date.fromisoformat(d), 25000.0))
+    (tmp_path / "2025-11-27.bi5").write_bytes(bi5(dt.date(2025, 11, 27), 25000.0))   # CFD:n handlas ändå
+    meta = devdata.build(tmp_path, tmp_path / "dev.csv.gz")
+    assert meta["holes"] == ["2025-11-25"] and meta["days"] == 3
+
+
+def test_an_empty_day_file_on_a_trading_day_is_a_hole(tmp_path):
+    for d in ("2025-11-24", "2025-11-26"):
+        (tmp_path / f"{d}.bi5").write_bytes(bi5(dt.date.fromisoformat(d), 25000.0))
+    (tmp_path / "2025-11-25.bi5").write_bytes(b"")
+    assert devdata.build(tmp_path, tmp_path / "dev.csv.gz")["holes"] == ["2025-11-25"]
+
+
+def test_start_date_skips_older_files(tmp_path):
+    for d in ("2024-02-05", "2025-11-26"):
+        (tmp_path / f"{d}.bi5").write_bytes(bi5(dt.date.fromisoformat(d), 20000.0))
+    assert devdata.build(tmp_path, tmp_path / "dev.csv.gz", start=dt.date(2025, 1, 1))["first"] == "2025-11-26"
+
+
+def test_build_writes_the_same_facts_beside_the_file_and_is_repeatable(tmp_path):
+    import json
+    (tmp_path / "2025-11-26.bi5").write_bytes(bi5(dt.date(2025, 11, 26), 25000.0))
+    (tmp_path / "anteckning.txt").write_text("ingen dagsfil")
+    meta = devdata.build(tmp_path, tmp_path / "dev.csv.gz")
+    assert json.loads((tmp_path / "dev.json").read_text()) == meta
+    assert meta == dict(first="2025-11-26", last="2025-11-26", days=1, bars=2, holes=[],
+                        sha256=devdata.checksum(tmp_path / "dev.csv.gz"))
+    assert devdata.build(tmp_path, tmp_path / "igen.csv.gz")["sha256"] == meta["sha256"]
+
+
+def test_build_without_any_day_files_says_so(tmp_path):
+    with pytest.raises(ValueError, match="Inga dagsfiler"):
+        devdata.build(tmp_path, tmp_path / "dev.csv.gz")
+
+
+def test_kontroll_period_is_only_for_orb():
+    from backtest import run
+    with pytest.raises(SystemExit) as e:
+        run.check_period("gap", "kontroll")
+    assert "orb" in str(e.value)
+    run.check_period("orb", "kontroll")
+    with pytest.raises(SystemExit):
+        run.run_strategy("gap", gap_day_bars(), "kontroll")

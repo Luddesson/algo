@@ -3,7 +3,8 @@
 Perioder:
   utveckling  allt före 2025-12-01 (här får vi leta och justera)
   kontroll    2025-06-02 – 2026-06-30, samma som TradingView-testerna, för att
-              se att verktyget räknar som TradingView
+              se att verktyget räknar som TradingView. Bara för orb, eftersom
+              perioden går in i den osedda datan.
   osedd       2025-12-01 och framåt. Låst: körs bara med --oppna-osedd, och
               bara en gång per strategi när den redan klarat utvecklingsdelen.
 
@@ -28,7 +29,16 @@ PERIODS = {
 OUT_DIR = Path(__file__).resolve().parent.parent / "reports"
 
 
+def check_period(strategy: str, period: str) -> None:
+    """Perioden kontroll går in i den osedda datan. Den finns bara för att jämföra
+    den redan fallna ORB-regeln med TradingView, och stoppas för allt annat."""
+    if period == "kontroll" and strategy != "orb":
+        raise SystemExit("Perioden kontroll går in i den låsta datan från 2025-12-01. "
+                         "Den får bara köras med orb, som kontroll mot TradingView.")
+
+
 def run_strategy(name: str, bars: pd.DataFrame, period: str, **overrides) -> pd.DataFrame:
+    check_period(name, period)
     mod = STRATEGIES[name]
     params = {**mod.PARAMS, **overrides}
     sig = mod.signals(bars, **params)  # indikatorer räknas på hela historiken
@@ -62,6 +72,7 @@ def main() -> None:
                    help="fasta punkter per affär; utelämnad = 0,012 %% av priset")
     p.add_argument("--oppna-osedd", action="store_true", help="krävs för perioden osedd")
     a = p.parse_args()
+    check_period(a.strategi, a.period)
     if a.period == "osedd" and not a.oppna_osedd:
         raise SystemExit("Den osedda perioden är låst. Lägg till --oppna-osedd om du verkligen menar det.")
     bars = rth_bars(load_minutes())
