@@ -45,6 +45,48 @@ för kontrollen mot TradingView.
 - Allt stängs 15:45, eller på sista stapeln en halvdag. Aldrig över natten.
 - Kostnaden dras från varje affär, se Grind.
 
+## Testlabbet
+
+En privat sida där varje körning syns: en översikt över alla försök, och en
+rapport per körning med grinden, nyckeltal med troligt spann, kurvan, år för år
+och varje affär med dagens prisgraf. Koden ligger i `backtest/lab/`.
+
+```
+python -m backtest.lab.devdata --fran 2025-01-01   # bygg utvecklingsfilen av dagsfilerna
+python -m backtest.lab.historik                    # en gång: de sju gamla TradingView-testerna
+python -m backtest.lab.kor gap --ratt trend_days=0 --not "Röktest utan trendfilter"
+python -m backtest.lab.site                        # bygg sidan
+```
+
+Mappen `sida/` publiceras sedan som en artefakt, och adressen antecknas med
+`python -m backtest.lab.site --publicerad <adress>`. En körning som ska synas i
+labbet görs med `backtest.lab.kor`, inte med `backtest.run`.
+
+Filerna ligger i `/mnt/project-files/algo-bot/testlabbet/` (byts med `TESTLABBET_DIR`):
+
+| Fil | Innehåll |
+|---|---|
+| `utvecklingsdata.csv.gz` och `utvecklingsdata.json` | 15-minutersstaplar till och med 2025-11-30, med kontrollsumma och en lista över vardagar som saknar data |
+| `loggbok/<id>.json` | en fil per körning, skrivs en gång och ändras aldrig |
+| `resultat/<id>/` | körningens siffror, affärer och staplarna för dagar med affär |
+| `sida/` | det som publiceras: `index.html` och `data/` |
+| `publicerat.json` | hur många rader loggboken hade vid senaste publiceringen |
+
+Det här håller koden:
+
+- Utvecklingsfilen slutar 2025-11-30. Dagsfiler efter det öppnas inte, och en
+  fil som ändå innehåller senare datum går inte att läsa in.
+- Varje körning hamnar i loggboken, också de dåliga. Bygget av sidan stoppar om
+  loggboken har färre rader än vid senaste publiceringen.
+- Perioden `kontroll` går bara att köra med `orb`, för jämförelsen mot TradingView.
+
+Det här får den som flyttar data hålla: rådata från 2025-12-01 och framåt
+kopieras aldrig till den delade mappen `/mnt/project-files/`.
+
+Sidan provas i telefonbredd av `tests_backtest/lab_smoke.js`, som pytest kör
+(kräver node och Playwright, annars hoppas testet över). Skärmbilder att titta på:
+`node tests_backtest/lab_smoke.js <mappen sida> <mapp för bilder>`.
+
 ## Ny strategi
 
 Lägg en fil i `backtest/strategies/` med `PARAMS` och `signals(bars, **params)`
