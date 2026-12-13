@@ -1,0 +1,77 @@
+//@version=6
+// Gårdagsbrott Nasdaq v1. Regeln i en mening: köp när en 15-minutersstapel stänger över
+// gårdagens högsta och priset ligger över EMA 200; sälj när den stänger under gårdagens
+// lägsta och priset ligger under EMA 200.
+// Stopp bortom de två senaste staplarnas yttersta punkt, mål 2R, stängt 15:45 New York-tid
+// eller på börsens sista stapel, högst 2 affärer per dag.
+// Låsta parametrar: trend-EMA 200, mål 2R.
+// Storleken är riskjusterad så att resultatet kan läsas i R (nettovinst / risk per affär).
+// Kostnad: 3 punkter per affär tur och retur, lagd som courtage per kontrakt och sida.
+strategy("Gårdagsbrott Nasdaq v1", overlay = true, initial_capital = 10000000,
+     process_orders_on_close = true, pyramiding = 0,
+     commission_type = strategy.commission.cash_per_contract, commission_value = 30,
+     margin_long = 0, margin_short = 0)
+
+trendLen = input.int(200, "Trend-EMA")
+targetR  = input.float(2.0, "Mål (R)")
+riskUsd  = input.float(100000, "Risk per affär (USD, testskala)")
+maxTrades = 2
+
+// Sista dag för nya affärer. Data efter detta datum är osedd och sparas till fas 2.
+cutoff = timestamp("America/New_York", 2026, 7, 1, 0, 0)
+
+tz = "America/New_York"
+lastEntryMin = 14 * 60
+flatMin  = 15 * 60 + 45
+barMin   = timeframe.in_seconds() / 60
+mins     = hour(time, tz) * 60 + minute(time, tz)
+closeMin = mins + barMin
+
+var float dayHi = na
+var float dayLo = na
+var float prevHi = na
+var float prevLo = na
+var int trades = 0
+
+if ta.change(dayofmonth(time, tz)) != 0
+    prevHi := dayHi
+    prevLo := dayLo
+    dayHi := high
+    dayLo := low
+    trades := 0
+else
+    dayHi := na(dayHi) ? high : math.max(dayHi, high)
+    dayLo := na(dayLo) ? low : math.min(dayLo, low)
+
+ema = ta.ema(close, trendLen)
+
+canEnter = closeMin <= lastEntryMin and time < cutoff and
+     strategy.position_size == 0 and trades < maxTrades and not na(prevHi)
+
+longSig  = canEnter and close > prevHi and close[1] <= prevHi and close > ema
+shortSig = canEnter and close < prevLo and close[1] >= prevLo and close < ema
+
+if longSig
+    stop = math.min(low, low[1])
+    dist = close - stop
+    qty = math.floor(riskUsd / (dist * syminfo.pointvalue))
+    if qty > 0
+        strategy.entry("L", strategy.long, qty = qty)
+        strategy.exit("LX", "L", stop = stop, limit = close + targetR * dist)
+        trades += 1
+
+if shortSig
+    stop = math.max(high, high[1])
+    dist = stop - close
+    qty = math.floor(riskUsd / (dist * syminfo.pointvalue))
+    if qty > 0
+        strategy.entry("S", strategy.short, qty = qty)
+        strategy.exit("SX", "S", stop = stop, limit = close - targetR * dist)
+        trades += 1
+
+if closeMin >= flatMin or session.islastbar
+    strategy.close_all("Tid")
+
+plot(prevHi, "Gårdagens högsta", color.green, style = plot.style_linebr)
+plot(prevLo, "Gårdagens lägsta", color.red, style = plot.style_linebr)
+plot(ema, "EMA 200", color.orange)

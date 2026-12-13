@@ -1,0 +1,74 @@
+//@version=6
+// Rekyl Nasdaq v1. Regeln i en mening: när trenden pekar upp (pris och EMA 20 över
+// EMA 200) och priset har rekylerat ner till EMA 20, köp när en 15-minutersstapel
+// stänger över föregående stapels högsta; spegelvänt för sälj.
+// Stopp bortom rekylens yttersta punkt (de två senaste staplarna), mål 2R,
+// stängt 15:45 New York-tid eller på börsens sista stapel, högst 2 affärer per dag.
+//
+// Tre låsta parametrar: trend-EMA 200, rekyl-EMA 20, mål 2R.
+// Storleken är riskjusterad så att resultatet kan läsas i R (nettovinst / risk per affär).
+// Kostnad: 3 punkter per affär tur och retur, lagd som courtage per kontrakt och sida.
+strategy("Rekyl Nasdaq v1", overlay = true, initial_capital = 10000000,
+     process_orders_on_close = true, pyramiding = 0,
+     commission_type = strategy.commission.cash_per_contract, commission_value = 30,
+     margin_long = 0, margin_short = 0)
+
+trendLen = input.int(200, "Trend-EMA")
+pullLen  = input.int(20, "Rekyl-EMA")
+targetR  = input.float(2.0, "Mål (R)")
+riskUsd  = input.float(100000, "Risk per affär (USD, testskala)")
+maxTrades = 2
+
+// Sista dag för nya affärer. Data efter detta datum är osedd och sparas till fas 2.
+cutoff = timestamp("America/New_York", 2026, 7, 1, 0, 0)
+
+tz = "America/New_York"
+firstEntryMin = 10 * 60      // första ingång 10:00 New York = 16:00 svensk tid
+lastEntryMin  = 14 * 60      // sista ingång 14:00 New York = 20:00 svensk tid
+flatMin  = 15 * 60 + 45      // tvångsstängning 15:45 New York = 21:45 svensk tid
+barMin   = timeframe.in_seconds() / 60
+mins     = hour(time, tz) * 60 + minute(time, tz)
+closeMin = mins + barMin
+
+var int trades = 0
+if ta.change(dayofmonth(time, tz)) != 0
+    trades := 0
+
+emaTrend = ta.ema(close, trendLen)
+emaPull  = ta.ema(close, pullLen)
+
+canEnter = closeMin >= firstEntryMin and closeMin <= lastEntryMin and time < cutoff and
+     strategy.position_size == 0 and trades < maxTrades
+
+upTrend   = close > emaTrend and emaPull > emaTrend
+downTrend = close < emaTrend and emaPull < emaTrend
+
+touchedLong  = low <= emaPull or low[1] <= emaPull[1]
+touchedShort = high >= emaPull or high[1] >= emaPull[1]
+
+longSig  = canEnter and upTrend and touchedLong and close > high[1] and close > emaPull
+shortSig = canEnter and downTrend and touchedShort and close < low[1] and close < emaPull
+
+if longSig
+    stop = math.min(low, low[1])
+    dist = close - stop
+    qty = math.floor(riskUsd / (dist * syminfo.pointvalue))
+    if qty > 0
+        strategy.entry("L", strategy.long, qty = qty)
+        strategy.exit("LX", "L", stop = stop, limit = close + targetR * dist)
+        trades += 1
+
+if shortSig
+    stop = math.max(high, high[1])
+    dist = stop - close
+    qty = math.floor(riskUsd / (dist * syminfo.pointvalue))
+    if qty > 0
+        strategy.entry("S", strategy.short, qty = qty)
+        strategy.exit("SX", "S", stop = stop, limit = close - targetR * dist)
+        trades += 1
+
+if closeMin >= flatMin or session.islastbar
+    strategy.close_all("Tid")
+
+plot(emaTrend, "Trend-EMA", color.orange)
+plot(emaPull, "Rekyl-EMA", color.blue)

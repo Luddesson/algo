@@ -1,0 +1,78 @@
+//@version=6
+// ORB Nasdaq v1. Regeln i en mening: köp när en 15-minutersstapel stänger över
+// öppningsintervallets högsta, sälj när den stänger under dess lägsta, men bara
+// åt det håll EMA 200 pekar. Stopp på andra sidan intervallet, mål 2R, allt
+// stängt 15:45 New York-tid. Högst 2 affärer per dag.
+//
+// Storleken är riskjusterad (samma risk i dollar varje affär) så att resultatet
+// kan läsas i R: nettovinst / risk per affär = antal R.
+// Kostnad: 3 punkter per affär tur och retur (2 spread + 1 slippage), lagd som
+// courtage per kontrakt och sida.
+strategy("ORB Nasdaq v1", overlay = true, initial_capital = 10000000,
+     process_orders_on_close = true, pyramiding = 0,
+     commission_type = strategy.commission.cash_per_contract, commission_value = 30,
+     margin_long = 0, margin_short = 0)
+
+rangeMin = input.int(30, "Öppningsintervall (minuter)")
+targetR  = input.float(2.0, "Mål (R)")
+emaLen   = input.int(200, "EMA-längd")
+riskUsd  = input.float(100000, "Risk per affär (USD, testskala)")
+stopMode = input.string("Andra sidan", "Stopp", options = ["Andra sidan", "Mitten"])
+maxTrades = 2
+
+// Sista dag för nya affärer. Data efter detta datum är osedd och sparas till fas 2.
+cutoff = timestamp("America/New_York", 2026, 7, 1, 0, 0)
+
+tz = "America/New_York"
+openMin  = 9 * 60 + 30
+lastEntryMin = 14 * 60       // sista ingång 14:00 New York = 20:00 svensk tid
+flatMin  = 15 * 60 + 45      // tvångsstängning 15:45 New York = 21:45 svensk tid
+barMin   = timeframe.in_seconds() / 60
+mins     = hour(time, tz) * 60 + minute(time, tz)
+closeMin = mins + barMin
+
+var float hi = na
+var float lo = na
+var int trades = 0
+
+if ta.change(dayofmonth(time, tz)) != 0
+    hi := na
+    lo := na
+    trades := 0
+
+if mins >= openMin and mins < openMin + rangeMin
+    hi := na(hi) ? high : math.max(hi, high)
+    lo := na(lo) ? low : math.min(lo, low)
+
+ema = ta.ema(close, emaLen)
+
+canEnter = mins >= openMin + rangeMin and closeMin <= lastEntryMin and time < cutoff and
+     strategy.position_size == 0 and trades < maxTrades and not na(hi)
+
+longSig  = canEnter and close > hi and close[1] <= hi and close > ema
+shortSig = canEnter and close < lo and close[1] >= lo and close < ema
+
+if longSig
+    stop = stopMode == "Mitten" ? (hi + lo) / 2 : lo
+    dist = close - stop
+    qty = math.floor(riskUsd / (dist * syminfo.pointvalue))
+    if qty > 0
+        strategy.entry("L", strategy.long, qty = qty)
+        strategy.exit("LX", "L", stop = stop, limit = close + targetR * dist)
+        trades += 1
+
+if shortSig
+    stop = stopMode == "Mitten" ? (hi + lo) / 2 : hi
+    dist = stop - close
+    qty = math.floor(riskUsd / (dist * syminfo.pointvalue))
+    if qty > 0
+        strategy.entry("S", strategy.short, qty = qty)
+        strategy.exit("SX", "S", stop = stop, limit = close - targetR * dist)
+        trades += 1
+
+if closeMin >= flatMin
+    strategy.close_all("Tid")
+
+plot(hi, "Intervall högsta", color.green, style = plot.style_linebr)
+plot(lo, "Intervall lägsta", color.red, style = plot.style_linebr)
+plot(ema, "EMA 200", color.orange)
