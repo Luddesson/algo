@@ -20,8 +20,8 @@ class FakeHTTP:
     def post(self, url, json=None, headers=None, timeout=None):
         return self.request("POST", url, json=json, headers=headers, timeout=timeout)
 
-    def request(self, method, url, json=None, headers=None, timeout=None):
-        self.calls.append({"method": method, "url": url, "json": json, "headers": dict(headers)})
+    def request(self, method, url, json=None, headers=None, params=None, timeout=None):
+        self.calls.append({"method": method, "url": url, "json": json, "headers": dict(headers), "params": params})
         return self.replies.pop(0)
 
 
@@ -78,3 +78,32 @@ def test_close_sends_opposite_direction_with_delete_override():
     call = http.calls[2]
     assert call["json"] == {"dealId": "D1", "direction": "SELL", "size": 1, "orderType": "MARKET"}
     assert call["headers"]["_method"] == "DELETE"
+
+
+def test_check_prints_accounts_markets_and_rules_without_secrets():
+    from bot import check
+
+    accounts = {"accounts": [{"accountId": "Z1", "accountType": "CFD", "currency": "SEK", "preferred": True, "balance": {"balance": 100000}}]}
+    markets = {"markets": [{"epic": "IX.TEST", "instrumentName": "US Tech 100", "instrumentType": "INDICES", "expiry": "-"}]}
+    details = {
+        "instrument": {"name": "US Tech 100", "type": "INDICES", "expiry": "-", "contractSize": "1", "valueOfOnePip": "1.00", "currencies": [{"code": "USD"}]},
+        "dealingRules": {"minDealSize": {"value": 0.5, "unit": "POINTS"}, "minNormalStopOrLimitDistance": {"value": 4, "unit": "POINTS"}},
+        "snapshot": {"marketStatus": "TRADEABLE", "bid": 26000, "offer": 26001.4},
+    }
+    ig, http = client([LOGIN, Resp(body=accounts), Resp(body=markets), Resp(body=details)])
+    lines = []
+    check.run(ig, "IX.TEST", out=lines.append)
+    text = "\n".join(lines)
+    assert "Z1 CFD SEK" in text and "IX.TEST  US Tech 100" in text and "minsta storlek: 0.5 POINTS" in text
+    assert http.calls[2]["params"] == {"searchTerm": "US Tech 100"}
+    assert http.calls[3]["headers"]["Version"] == "3"
+    assert "pw" not in text and "KEY" not in text
+
+
+def test_check_explains_unknown_epic():
+    from bot import check
+
+    ig, _ = client([LOGIN, Resp(body={"accounts": []}), Resp(body={"markets": []}), Resp(404, {"errorCode": "error.service.marketdata.instrument.epic.unavailable"})])
+    lines = []
+    check.run(ig, "FEL", out=lines.append)
+    assert any("Välj en epic ur listan" in line for line in lines)

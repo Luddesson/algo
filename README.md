@@ -18,8 +18,9 @@ TradingView-larm  ->  webhook (det här programmet)  ->  riskregler  ->  IG:s AP
    cp .env.example .env
    ```
 3. Fyll i `.env` med API-nyckel, användarnamn och lösenord för **demokontot**, och ett långt slumpat `WEBHOOK_SECRET`. Filen `.env` ska aldrig delas eller checkas in.
-4. Starta: `.venv/bin/python -m bot.app`
-5. Kör testerna när du vill: `.venv/bin/python -m pytest -q`
+4. Kontrollera kopplingen utan att lägga någon order: `.venv/bin/python -m bot.check`. Utskriften visar kontot, vilka koder marknaden har och minsta storlek. Den innehåller inga nycklar.
+5. Starta: `.venv/bin/python -m bot.app`
+6. Kör testerna när du vill: `.venv/bin/python -m pytest -q`
 
 Boten lyssnar på `127.0.0.1:8787`. För att TradingView ska nå den behövs en tunnel, till exempel Cloudflare Tunnel, som pekar en publik adress mot den porten.
 

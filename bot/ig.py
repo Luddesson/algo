@@ -49,13 +49,15 @@ class IGClient:
             raise IGError("inloggningen gav inga sessionsnycklar")
         self._tokens = {"CST": cst, "X-SECURITY-TOKEN": token}
 
-    def _request(self, method: str, path: str, version: int, body=None, extra_headers=None):
+    def _request(self, method: str, path: str, version: int, body=None, extra_headers=None, params=None):
         if not self._tokens:
             self.login()
         for attempt in (1, 2):
             headers = self._headers(version)
             headers.update(extra_headers or {})
-            resp = self.http.request(method, self.base_url + path, json=body, headers=headers, timeout=15)
+            resp = self.http.request(
+                method, self.base_url + path, json=body, headers=headers, params=params, timeout=15
+            )
             if resp.status_code == 401 and attempt == 1:
                 self.login()  # sessionen har gått ut, försök en gång till
                 continue
