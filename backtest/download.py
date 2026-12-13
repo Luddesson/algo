@@ -72,7 +72,7 @@ def fetch(url: str, tries: int = 20) -> bytes:
     for attempt in range(tries):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urllib.request.urlopen(req, timeout=60) as resp:
                 data = resp.read()
             time.sleep(PAUSE)
             return data
@@ -120,16 +120,13 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--fran", default="2013-01-01")
     p.add_argument("--till", default=str(dt.date.today() - dt.timedelta(days=2)))
-    p.add_argument("--om", action="store_true", help="hämta om år som redan finns")
     a = p.parse_args()
     start, end = dt.date.fromisoformat(a.fran), dt.date.fromisoformat(a.till)
+    # Ingen hoppa-över-logik: dagsfilerna ligger i cachen (data/raw/), så
+    # årsfilen byggs alltid om och bara saknade dagar hämtas. (Tidigare
+    # hoppades ett år över så fort en årsfil fanns, även med bara några dagar.)
     for year in range(start.year, end.year + 1):
-        out = DATA_DIR / f"{INSTRUMENT}_{year}.csv.gz"
-        if out.exists() and not a.om and year != end.year:
-            print(f"{year}: finns redan, hoppar över")
-            continue
         download_year(year, start, end)
-
 
 if __name__ == "__main__":
     main()
