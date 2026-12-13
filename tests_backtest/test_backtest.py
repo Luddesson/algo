@@ -143,3 +143,9 @@ def test_osedd_period_is_locked(monkeypatch, capsys):
     with pytest.raises(SystemExit) as e:
         run.main()
     assert "låst" in str(e.value)
+
+
+def test_fetch_presents_own_user_agent():
+    # Dukascopy svarar 429 på Pythons standard-User-Agent.
+    from backtest.download import HEADERS
+    assert "Python-urllib" not in HEADERS["User-Agent"]

@@ -59,21 +59,44 @@ def parse_day(raw: bytes, day: dt.date) -> pd.DataFrame:
     return df
 
 
-def fetch(url: str, tries: int = 4) -> bytes:
+RAW_DIR = DATA_DIR / "raw"
+# Dukascopy svarar 429 på Pythons standard-User-Agent, så vi presenterar oss
+# med ett eget namn. Servern tål bara låg takt: en fil i taget, paus mellan
+# anropen, lång väntan vid 5xx/timeout, och en cache per dag så att ett
+# avbrott kan återupptas utan att hämta om.
+HEADERS = {"User-Agent": "algo-backtest/1.0"}
+PAUSE = 1.0  # sekunder mellan anrop
+
+
+def fetch(url: str, tries: int = 10) -> bytes:
     for attempt in range(tries):
         try:
-            with urllib.request.urlopen(url, timeout=30) as resp:
-                return resp.read()
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                data = resp.read()
+            time.sleep(PAUSE)
+            return data
         except urllib.error.HTTPError as err:
             if err.code == 404:
                 return b""  # helg/helgdag: ingen fil
             if attempt == tries - 1:
                 raise
-        except urllib.error.URLError:
+        except (urllib.error.URLError, OSError):
             if attempt == tries - 1:
                 raise
-        time.sleep(2 ** attempt)
+        time.sleep(min(10 * 2 ** attempt, 600))
     return b""
+
+
+def fetch_day(day: dt.date) -> bytes:
+    """Hämtar en dagsfil, med cache i data/raw/."""
+    cached = RAW_DIR / f"{day.isoformat()}.bi5"
+    if cached.exists():
+        return cached.read_bytes()
+    raw = fetch(day_url(day))
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    cached.write_bytes(raw)
+    return raw
 
 
 def download_year(year: int, start: dt.date, end: dt.date) -> Path:
@@ -84,7 +107,7 @@ def download_year(year: int, start: dt.date, end: dt.date) -> Path:
     day = first
     while day <= last:
         if day.weekday() < 5:  # bara vardagar har New York-session
-            frames.append(parse_day(fetch(day_url(day)), day))
+            frames.append(parse_day(fetch_day(day), day))
         day += dt.timedelta(days=1)
     df = pd.concat(frames) if frames else pd.DataFrame()
     DATA_DIR.mkdir(exist_ok=True)
