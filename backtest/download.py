@@ -68,11 +68,11 @@ HEADERS = {"User-Agent": "algo-backtest/1.0"}
 PAUSE = 1.0  # sekunder mellan anrop
 
 
-def fetch(url: str, tries: int = 10) -> bytes:
+def fetch(url: str, tries: int = 20) -> bytes:
     for attempt in range(tries):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=20) as resp:
                 data = resp.read()
             time.sleep(PAUSE)
             return data
@@ -84,7 +84,7 @@ def fetch(url: str, tries: int = 10) -> bytes:
         except (urllib.error.URLError, OSError):
             if attempt == tries - 1:
                 raise
-        time.sleep(min(10 * 2 ** attempt, 600))
+        time.sleep(min(3 * 2 ** attempt, 60))
     return b""
 
 
