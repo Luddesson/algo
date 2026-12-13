@@ -1,0 +1,65 @@
+"""Kör en strategi och skriver rapporten.
+
+Perioder:
+  utveckling  allt före 2025-12-01 (här får vi leta och justera)
+  kontroll    2025-06-02 – 2026-06-30, samma som TradingView-testerna, för att
+              se att verktyget räknar som TradingView
+  osedd       2025-12-01 och framåt. Låst: körs bara med --oppna-osedd, och
+              bara en gång per strategi när den redan klarat utvecklingsdelen.
+
+Exempel:
+  python -m backtest.run orb --period kontroll
+  python -m backtest.run orb --period utveckling --kostnad 3
+"""
+import argparse
+from pathlib import Path
+
+import pandas as pd
+
+from . import engine, report
+from .data import load_minutes, rth_bars
+from .strategies import STRATEGIES
+
+PERIODS = {
+    "utveckling": (None, "2025-11-30"),
+    "kontroll": ("2025-06-02", "2026-06-30"),
+    "osedd": ("2025-12-01", None),
+}
+OUT_DIR = Path(__file__).resolve().parent.parent / "reports"
+
+
+def run_strategy(name: str, bars: pd.DataFrame, period: str, **overrides) -> pd.DataFrame:
+    mod = STRATEGIES[name]
+    params = {**mod.PARAMS, **overrides}
+    sig = mod.signals(bars, **params)  # indikatorer räknas på hela historiken
+    trades = engine.run(sig, target_r=params["target_r"], max_trades_per_day=params["max_trades"])
+    start, end = PERIODS[period]
+    d = pd.to_datetime(trades["date"])
+    if start:
+        trades = trades[d >= start]
+        d = pd.to_datetime(trades["date"])
+    if end:
+        trades = trades[d <= end]
+    return trades.reset_index(drop=True)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("strategi", choices=sorted(STRATEGIES))
+    p.add_argument("--period", choices=sorted(PERIODS), default="utveckling")
+    p.add_argument("--kostnad", type=float, default=report.COST, help="punkter per affär tur och retur")
+    p.add_argument("--oppna-osedd", action="store_true", help="krävs för perioden osedd")
+    a = p.parse_args()
+    if a.period == "osedd" and not a.oppna_osedd:
+        raise SystemExit("Den osedda perioden är låst. Lägg till --oppna-osedd om du verkligen menar det.")
+    bars = rth_bars(load_minutes())
+    trades = run_strategy(a.strategi, bars, a.period)
+    text = report.text_report(a.strategi, a.period, trades, a.kostnad)
+    print(text)
+    OUT_DIR.mkdir(exist_ok=True)
+    trades.to_csv(OUT_DIR / f"{a.strategi}_{a.period}_affarer.csv", index=False)
+    (OUT_DIR / f"{a.strategi}_{a.period}.txt").write_text(text + "\n")
+
+
+if __name__ == "__main__":
+    main()
