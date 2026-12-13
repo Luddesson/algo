@@ -162,7 +162,7 @@ details.year .trades { border-bottom: 0; }
 .panel { display: grid; gap: 10px; padding: 2px 0 18px; }
 .kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; font-size: 14px; }
 .kv div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
-.kv dt { color: var(--mut); }
+.kv dt { color: var(--mut); white-space: nowrap; }
 .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .facts-list { display: grid; gap: 0; font-size: 15px; }
 .facts-list div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }

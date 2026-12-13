@@ -356,14 +356,16 @@ def gap_lab(tmp_path, note="", **params):
     return kor.run("gap", dev, tmp_path, params=params, note=note, now=now, commit="abc1234")
 
 
-def three_year_bars():
-    """Tre par av dagar, ett per år. 2023 och 2025 stängs gapet (vinst), 2024 går affären till stoppet."""
+def three_year_bars(level=210.0):
+    """Tre par av dagar, ett per år. 2023 och 2025 stängs gapet (vinst), 2024 går affären till stoppet.
+    Priserna ligger kring 21 000, som index gör, så att sidan provas med tal av verklig längd."""
     flat = [(100.0, 100.1, 99.9, 100.0)] * 26
     win = [(99.5, 99.6, 99.3, 99.4)] + [(99.4, 99.6, 99.3, 99.5)] * 4 + [(99.5, 100.2, 99.5, 100.1)] * 21
     loss = [(99.5, 99.6, 99.3, 99.4)] + [(99.4, 99.5, 98.7, 98.8)] * 25
     days = [("2023-02-06", flat), ("2023-02-07", win), ("2024-02-05", flat), ("2024-02-06", loss),
             ("2025-02-04", flat), ("2025-02-05", win)]
-    bars = pd.concat([make_bars(rows, day=day, start="09:30") for day, rows in days])
+    bars = pd.concat([make_bars([tuple(round(x * level, 2) for x in row) for row in rows], day=day, start="09:30")
+                      for day, rows in days])
     bars = bars[["open", "high", "low", "close", "date"]]
     bars["volume"] = 1.0
     return bars

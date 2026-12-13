@@ -113,6 +113,11 @@ async function main() {
         await first.click();
         await page.waitForSelector(".panel svg.dagbild rect.ljus");
         if ((await first.getAttribute("aria-expanded")) !== "true") fails.push(id + ": den öppnade affären är inte märkt som öppen");
+        const broken = await page.$$eval(".panel .kv > div", (rows) => rows.filter((r) => {
+          const line = parseFloat(getComputedStyle(r).lineHeight) || 20;
+          return r.getBoundingClientRect().height > line * 1.9;
+        }).length);
+        if (broken) fails.push(id + ": " + broken + " rader i affärens faktaruta bryts på två rader");
         // peka på kurvan: raden under ska visa en affär
         await page.locator("svg.kurva").hover();
         const read = await page.textContent("svg.kurva >> xpath=../following-sibling::p");

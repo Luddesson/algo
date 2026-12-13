@@ -601,7 +601,7 @@
     return el("div", { class: "panel" }, [
       el("p", { class: "small" }, cap(weekday(a.date)) + " " + dateText(a.date) + ", affär " + (i + 1) + " av " + run.affarer.length + "."),
       el("dl", { class: "kv" }, [
-        fact([key(false), " In"], a.t_in + " på " + num(a.entry, 2)), fact([key(true), " Ut"], a.t_out + " på " + num(a.exit, 2)),
+        fact([key(false), " In " + a.t_in], num(a.entry, 2)), fact([key(true), " Ut " + a.t_out], num(a.exit, 2)),
         fact("Mål", has(a.target) ? num(a.target, 2) : "inget"), fact("Stopp", has(a.stop) ? num(a.stop, 2) : "inget"),
         fact("Risk", num(a.risk, 2) + " punkter"), fact("Summa efter", rText(a.sum, 2))]),
       dayBox(run, a)]);
