@@ -68,6 +68,10 @@ curl -X POST http://127.0.0.1:8787/unlock -H 'Content-Type: application/json' -d
 
 `/stop` stänger allt och låser boten. `/unlock` låser upp efter att du har granskat läget. Har stoppgränsen på 10 000 kr löst ut låser boten sig igen tills `state.json` tas bort, vilket är avsiktligt.
 
+## Schema på Mac
+
+`bash scripts/install_schedule.sh` lägger in ett schema som startar boten vardagar 14:15 och stoppar den 22:05 svensk tid. Macen hålls vaken medan boten kör, men bara om locket är öppet och du är inloggad. Sover Macen 14:15 startar boten när den vaknar. Ta bort schemat med `bash scripts/uninstall_schedule.sh`. Logg: `~/Library/Logs/algo-bot-schema.log`.
+
 ## Riktigt konto
 
 Boten kör mot demo om inget annat sägs. `IG_ENVIRONMENT=live` kräver dessutom `ALLOW_LIVE=ja-riktiga-pengar`, annars startar den inte. Byt inte förrän fas 4 i planen är godkänd.
