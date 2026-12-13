@@ -1,10 +1,13 @@
 """Läser 1-minutsdatan och bygger 15-minutersstaplar för New York-sessionen (RTH).
 
-RTH = 09:30–16:00 New York-tid. Stapeln märks med sin starttid, som i
+RTH = 09:30–16:00 New York-tid. Dagar då New York-börsen är stängd (helgdagar,
+sorgedagar) tas bort: CFD:n handlas ändå de dagarna, men terminen och
+index gör det inte. Stapeln märks med sin starttid, som i
 TradingView (stapeln 09:30 täcker 09:30–09:44).
 """
 from pathlib import Path
 
+import holidays
 import pandas as pd
 
 from .download import DATA_DIR, INSTRUMENT
@@ -30,4 +33,5 @@ def rth_bars(minutes: pd.DataFrame, minutes_per_bar: int = 15) -> pd.DataFrame:
         {"open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum"}
     ).dropna(subset=["open"])
     bars["date"] = bars.index.date
-    return bars
+    closed = holidays.NYSE(years=sorted({d.year for d in bars["date"]}))
+    return bars[~bars["date"].isin(closed)]

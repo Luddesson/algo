@@ -193,3 +193,8 @@ def test_gap_trend_filter_blocks_buying_in_downtrend():
     bars = pd.concat(days)[["open", "high", "low", "close", "date"]]
     assert not gap_strat.signals(bars, trend_days=3)["long_sig"].any()
     assert gap_strat.signals(bars, trend_days=0)["long_sig"].any()
+
+
+def test_rth_bars_drops_exchange_holidays():
+    m = pd.concat([minutes("2025-01-17", "09:30", 390), minutes("2025-01-20", "09:30", 390)])  # 20 jan: MLK-dagen
+    assert list(rth_bars(m)["date"].unique()) == [dt.date(2025, 1, 17)]
