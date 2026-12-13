@@ -98,13 +98,15 @@ def gate(trades: pd.DataFrame, cost=COST, years=None) -> list:
         years = list(net.index)
     good = sum(net.get(y, 0.0) > 0 for y in years) / len(years) if years else 0.0
     g = GATE
+    sv = lambda x: f"{x:g}".replace(".", ",")  # svenskt decimalkomma i texterna
     return [
         (f"minst {g['min_trades']} affärer", s["trades"] >= g["min_trades"], s["trades"]),
-        (f"PF minst {g['min_pf']} ({cost.label()})", bool(s["pf"] >= g["min_pf"]), s["pf"]),
-        (f"nedgång högst {g['max_dd']:g}R", bool(s["max_dd"] <= g["max_dd"]), s["max_dd"]),
-        (f"PF minst {g['min_pf_double_cost']} med dubbel kostnad", bool(s2["pf"] >= g["min_pf_double_cost"]), s2["pf"]),
-        (f"minst {g['min_good_years']:.0%} av hela år plus", good >= g["min_good_years"],
-         f"{good:.0%}" if years else "inga hela år"),
+        (f"PF minst {sv(g['min_pf'])} ({cost.label()})", bool(s["pf"] >= g["min_pf"]), s["pf"]),
+        (f"nedgång högst {sv(g['max_dd'])}R", bool(s["max_dd"] <= g["max_dd"]), s["max_dd"]),
+        (f"PF minst {sv(g['min_pf_double_cost'])} med dubbel kostnad",
+         bool(s2["pf"] >= g["min_pf_double_cost"]), s2["pf"]),
+        (f"minst {g['min_good_years'] * 100:.0f} % av hela år plus", good >= g["min_good_years"],
+         f"{good * 100:.0f} %" if years else "inga hela år"),
     ]
 
 
