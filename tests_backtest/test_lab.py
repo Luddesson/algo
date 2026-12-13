@@ -10,7 +10,7 @@ import pytest
 from backtest import html_report, report
 from backtest.data import NY, rth_bars
 from backtest.download import parse_day
-from backtest.lab import devdata, ledger, stats
+from backtest.lab import devdata, historik, kor, ledger, stats
 from test_backtest import encode, make_bars, two_days
 
 # --- kostnad i procent av priset, och regeln om hela år ---
@@ -42,20 +42,23 @@ def test_full_years_needs_ten_months():
 
 
 def year_row(results):
-    return dict((label, (ok, val)) for label, ok, val in results)["minst 70% av hela år plus"]
+    return dict((label, (ok, val)) for label, ok, val in results)["minst 70 % av hela år plus"]
 
 
 def test_gate_judges_the_years_it_is_given():
     t = pd.DataFrame({"date": [dt.date(2024, 3, 1)], "entry": [20000.0], "pts": [50.0], "risk_pts": [25.0]})
-    assert year_row(report.gate(t, years=[2023, 2024])) == (False, "50%")   # 2023 utan affärer är inte ett plusår
-    assert year_row(report.gate(t)) == (True, "100%")
+    assert year_row(report.gate(t, years=[2023, 2024])) == (False, "50 %")  # 2023 utan affärer är inte ett plusår
+    assert year_row(report.gate(t)) == (True, "100 %")
+    assert [label for label, _, _ in report.gate(t)] == [
+        "minst 100 affärer", "PF minst 1,3 (0,012 % av priset)", "nedgång högst 15R",
+        "PF minst 1,1 med dubbel kostnad", "minst 70 % av hela år plus"]
 
 
 def test_gate_without_a_full_year_fails_the_year_rule():
     t = pd.DataFrame({"date": [dt.date(2025, 1, 3)], "entry": [20000.0], "pts": [50.0], "risk_pts": [25.0]})
     assert year_row(report.gate(t, years=[])) == (False, "inga hela år")
     empty = t.iloc[:0]
-    assert year_row(report.gate(empty, years=[2024])) == (False, "0%")
+    assert year_row(report.gate(empty, years=[2024])) == (False, "0 %")
     assert [ok for _, ok, _ in report.gate(empty)] == [False, False, True, False, False]   # bara nedgången klaras
 
 
@@ -96,7 +99,7 @@ def test_cli_uses_the_percent_cost_when_no_flag_is_given(tmp_path, monkeypatch, 
     run.main()
     out = capsys.readouterr().out
     assert "Normal kostnad (0,012 % av priset): 1 affärer" in out
-    assert "minst 70% av hela år plus: inga hela år" in out              # två dagars data har inget helt år
+    assert "minst 70 % av hela år plus: inga hela år" in out             # två dagars data har inget helt år
     assert "0,012 % av priset" in (tmp_path / "gap_utveckling.html").read_text()
 
 
@@ -338,3 +341,110 @@ def test_example_days_are_seeded_and_sorted():
     assert stats.example_days(t) == sorted(stats.example_days(t))
     assert stats.example_days(trades_df([1.0, 1.0])) == [0, 1]
     assert stats.example_days(trades_df([])) == []
+
+
+# --- en körning till labbet, och de gamla testerna som historik ---
+
+
+def gap_lab(tmp_path, note="", **params):
+    dev = tmp_path / "dev.csv.gz"
+    devdata.save(gap_day_bars(), dev)
+    now = dt.datetime(2026, 12, 13, 20, 15, 30, tzinfo=dt.timezone.utc)
+    return kor.run("gap", dev, tmp_path, params=params, note=note, now=now, commit="abc1234")
+
+
+def run_file(tmp_path, entry):
+    return json.loads((tmp_path / "resultat" / entry["id"] / "run.json").read_text())
+
+
+def test_a_run_writes_result_files_and_one_ledger_entry(tmp_path):
+    entry = gap_lab(tmp_path, trend_days=0)
+    assert entry["id"] == "gap-20261213-201530" and entry["omdome"] == "underkänd"
+    run = run_file(tmp_path, entry)
+    assert run["nyckeltal"]["trades"] == 1 and run["affarer"][0]["reason"] == "mål"
+    assert run["affarer"][0]["date"] == "2024-02-06" and run["kod"] == "abc1234"
+    days = json.loads((tmp_path / "resultat" / entry["id"] / "dagar-2024.json").read_text())
+    assert len(days["2024-02-06"]) == 26 and days["2024-02-06"][0] == ["09:30", 99.5, 99.6, 99.3, 99.4]
+    assert list(days) == ["2024-02-06"]                                      # bara dagar som har en affär
+    assert [e["id"] for e in ledger.read_entries(tmp_path / "loggbok")] == [entry["id"]]
+
+
+def test_the_ledger_entry_says_what_was_run(tmp_path):
+    entry = gap_lab(tmp_path, note="Röktest", trend_days=0)
+    assert entry == ledger.read_entries(tmp_path / "loggbok")[0]
+    assert (entry["typ"], entry["kalla"], entry["ide"], entry["version"]) == ("korning", "python", "gap", 0)
+    assert entry["tid"] == "2026-12-13T20:15:30Z" and entry["namn"] == "Gapstängning" and entry["not"] == "Röktest"
+    assert entry["installningar"] == dict(min_gap=0.15, max_gap=1.0, trend_days=0, target_r=1.0, max_trades=1)
+    assert entry["period"] == {"from": "2024-02-05", "to": "2024-02-06"} and entry["kostnad"] == "0,012 % av priset"
+    assert entry["kod"] == "abc1234" and entry["data_sha"] == devdata.checksum(tmp_path / "dev.csv.gz")
+    assert entry["nyckeltal"] == dict(trades=1, net_r=1.2, pf=None, max_dd=0.0, win_rate=100, pf_span=[None, None])
+
+
+def test_the_run_file_has_what_the_report_shows(tmp_path):
+    run = run_file(tmp_path, gap_lab(tmp_path, trend_days=0))
+    assert run["affarer"] == [dict(date="2024-02-06", side=1, b_in="09:30", t_in="09:45", b_out="10:45", t_out="11:00",
+                                   entry=99.4, exit=100.0, stop=98.9, target=100.0, risk=0.5, r=1.18, sum=1.18,
+                                   reason="mål")]
+    assert run["kostnad"] == {"text": "0,012 % av priset", "dubbel": "0,024 % av priset"}
+    assert [g["krav"] for g in run["grind"]] == [
+        "minst 100 affärer", "PF minst 1,3 (0,012 % av priset)", "nedgång högst 15R",
+        "PF minst 1,1 med dubbel kostnad", "minst 70 % av hela år plus"]
+    assert run["grind"][0] == {"krav": "minst 100 affärer", "ok": False, "varde": 1}
+    assert run["grind"][4]["varde"] == "inga hela år"
+    assert run["ar"] == [dict(ar=2024, trades=1, net_r=1.2, pf=None, hel=False)]
+    assert [x["label"] for x in run["sida"]] == ["Köp"] and [x["label"] for x in run["utgang"]] == ["mål"]
+    assert run["dubbel"]["trades"] == 1 and run["nedgang"] is None
+    assert run["varningar"] == {"liten_risk": []} and run["exempel"] == [0]
+    assert run["data"] == dict(first="2024-02-05", last="2024-02-06", days=2,
+                               sha256=devdata.checksum(tmp_path / "dev.csv.gz"))
+    assert run["rattar"]["trend_days"].startswith("Trendfilter") and run["namn"] == "Gapstängning"
+    assert run["period"] == {"from": "2024-02-05", "to": "2024-02-06"} and run["ide"] == "gap"
+
+
+def test_a_run_without_trades_is_failed_and_still_valid_json(tmp_path):
+    entry = gap_lab(tmp_path, trend_days=3)                                  # för kort historik för filtret
+    text = (tmp_path / "resultat" / entry["id"] / "run.json").read_text()
+    run = json.loads(text)
+    assert run["affarer"] == [] and run["omdome"] == "underkänd" and "NaN" not in text
+    assert run["nyckeltal"]["pf"] is None and run["nyckeltal"]["pf_span"] == [None, None]
+    assert run["ar"] == [] and run["sida"] == [] and run["exempel"] == []
+    assert sorted(f.name for f in (tmp_path / "resultat" / entry["id"]).iterdir()) == ["run.json"]
+
+
+def test_a_run_refuses_a_dev_file_with_locked_dates(tmp_path):
+    devdata.save(locked_bars(), tmp_path / "dev.csv.gz")
+    with pytest.raises(devdata.LockedDataError):
+        kor.run("gap", tmp_path / "dev.csv.gz", tmp_path)
+    assert not (tmp_path / "loggbok").exists() and not (tmp_path / "resultat").exists()
+
+
+def test_a_misspelled_setting_is_refused_before_anything_is_written(tmp_path):
+    with pytest.raises(ValueError, match="trend_day"):
+        gap_lab(tmp_path, trend_day=0)
+    assert not (tmp_path / "loggbok").exists() and not (tmp_path / "resultat").exists()
+
+
+def test_two_runs_in_the_same_second_get_their_own_id_and_folder(tmp_path):
+    first, second = gap_lab(tmp_path, trend_days=0), gap_lab(tmp_path, trend_days=0)
+    assert second["id"] == first["id"] + "-2"
+    for e in (first, second):
+        assert run_file(tmp_path, e)["id"] == e["id"]
+
+
+def test_settings_from_the_command_line_get_the_type_of_the_default():
+    assert kor.parse_knobs("gap", ["trend_days=0", "min_gap=0.2"]) == {"trend_days": 0, "min_gap": 0.2}
+    with pytest.raises(SystemExit, match="min_gap"):
+        kor.parse_knobs("gap", ["trenddagar=0"])                             # felet räknar upp de rattar som finns
+    with pytest.raises(SystemExit):
+        kor.parse_knobs("gap", ["trend_days=många"])
+
+
+def test_history_is_seeded_once(tmp_path):
+    assert historik.seed(tmp_path) == 7 and historik.seed(tmp_path) == 0
+    rows = ledger.read_entries(tmp_path)
+    assert {r["kalla"] for r in rows} == {"tradingview"} and {r["omdome"] for r in rows} == {"underkänd"}
+    assert sorted({r["ide"] for r in rows}) == ["gardagsbrott", "orb", "rekyl", "trenddiagnos"]
+    assert {r["typ"] for r in rows} == {"historik"} and {r["period"]["from"] for r in rows} == {"2025-06-02"}
+    assert [r["ide"] for r in rows] == ["orb"] * 3 + ["rekyl", "gardagsbrott"] + ["trenddiagnos"] * 2
+    assert rows[0]["nyckeltal"] == dict(trades=182, pf=1.11, net_r=5.5, max_dd=13.1, win_rate=None)
+    assert all(r["namn"] and r["test"] for r in rows) and rows[3]["lardom"]

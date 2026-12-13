@@ -39,10 +39,11 @@ def clean(obj):
     return obj
 
 
-def dumps(obj) -> str:
+def dumps(obj, indent: int | None = 1) -> str:
     """JSON-text för labbets filer. Ett värde som clean missat ger fel i stället
-    för en fil som webbläsaren inte kan läsa."""
-    return json.dumps(clean(obj), ensure_ascii=False, indent=1, allow_nan=False) + "\n"
+    för en fil som webbläsaren inte kan läsa. indent=None ger en tät fil."""
+    separators = (",", ":") if indent is None else None
+    return json.dumps(clean(obj), ensure_ascii=False, indent=indent, separators=separators, allow_nan=False) + "\n"
 
 
 def new_id(ide: str, now: dt.datetime) -> str:
