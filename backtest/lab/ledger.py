@@ -6,6 +6,7 @@ en fil skapas bara om den inte redan finns, och sidan byggs inte om loggboken
 har färre rader än när den senast publicerades.
 """
 import datetime as dt
+import hashlib
 import json
 import math
 import re
@@ -89,8 +90,24 @@ def read_entries(ledger_dir) -> list:
     return sorted(entries, key=lambda e: (e["tid"], e["id"]))
 
 
-def check_not_shrunk(ledger_dir, published: int) -> None:
-    n = len(list(Path(ledger_dir).glob("*.json"))) if Path(ledger_dir).is_dir() else 0
+def fingerprints(ledger_dir) -> dict:
+    """{id: sha256 av filen} för varje rad i loggboken."""
+    ledger_dir = Path(ledger_dir)
+    files = sorted(ledger_dir.glob("*.json")) if ledger_dir.is_dir() else []
+    return {f.stem: hashlib.sha256(f.read_bytes()).hexdigest() for f in files}
+
+
+def check_not_shrunk(ledger_dir, published: int, rows: dict | None = None) -> None:
+    """Stoppar om loggboken har färre rader än vid publiceringen, eller om en rad
+    som då fanns (rows: {id: sha256}) är borta eller ändrad."""
+    now = fingerprints(ledger_dir)
+    gone = sorted(i for i in (rows or {}) if i not in now)
+    changed = sorted(i for i, sha in (rows or {}).items() if i in now and now[i] != sha)
+    if gone or changed:
+        what = "; ".join(filter(None, [gone and "borta: " + ", ".join(gone), changed and "ändrade: " + ", ".join(changed)]))
+        raise LedgerShrunkError(f"Rader som var publicerade senast stämmer inte längre ({what}). "
+                                "Loggboken ska bara växa; sidan byggs inte förrän det är utrett.")
+    n = len(now)
     if n < published:
         raise LedgerShrunkError(f"Loggboken har {n} rader men {published} var publicerade senast. "
                                 "En rad har försvunnit; sidan byggs inte förrän det är utrett.")

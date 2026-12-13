@@ -586,3 +586,60 @@ def test_the_pages_work_in_a_phone_sized_browser(tmp_path):
         pytest.skip("playwright finns inte här")
     assert done.returncode == 0, done.stdout + done.stderr
     assert "3 körningar" in done.stdout and "utan affärer: 1" in done.stdout and "med flera år: 1" in done.stdout
+
+
+# --- rättat efter granskningen av hela grenen ---
+
+def test_the_unseen_period_is_refused_inside_run_strategy():
+    from backtest import run
+    with pytest.raises(SystemExit, match="låst"):
+        run.run_strategy("gap", gap_day_bars(), "osedd", trend_days=0)       # spärren satt förut bara i kommandot
+    run.run_strategy("gap", gap_day_bars(), "osedd", allow_unseen=True, trend_days=0)
+
+
+def test_kontroll_refuses_changed_settings():
+    from backtest import run
+    with pytest.raises(SystemExit, match="inställningar"):
+        run.run_strategy("orb", gap_day_bars(), "kontroll", target_r=3.0)    # annars vore det en ny regel på osedd data
+
+
+def test_gate_is_decided_on_exact_numbers_not_rounded_ones():
+    row = lambda rs, i: report.gate(trades_df(rs), FREE, years=[2025])[i]
+    assert row([1.2951, -1.0], 1)[1] is False and row([1.2951, -1.0], 1)[2] == 1.3     # visas avrundat, bedöms exakt
+    assert row([-15.04], 2)[1] is False
+    assert row([0.0, 0.0, 0.0], 1)[1] is False                              # varken vinst eller förlust är ingen PF
+    assert row([0.04], 4)[1] is True                                        # +0,04R är ett plusår
+
+
+def test_only_the_knobs_of_an_idea_can_be_changed(tmp_path):
+    with pytest.raises(ValueError, match="target_r"):
+        gap_lab(tmp_path, target_r=3.0)                                      # gör ingenting i gapregeln, men räknas som ny inställning
+    with pytest.raises(SystemExit, match="min_gap"):
+        kor.parse_knobs("gap", ["max_trades=2"])
+
+
+def test_a_run_lists_the_weekdays_its_data_lacks(tmp_path):
+    dev = tmp_path / "dev.csv.gz"
+    devdata.save(three_year_bars(), dev)
+    entry = kor.run("gap", dev, tmp_path, params={"trend_days": 0}, commit="abc1234")
+    holes = run_file(tmp_path, entry)["data"]["holes"]
+    assert "2023-02-08" in holes and "2023-02-07" not in holes
+
+
+def test_site_build_stops_when_a_published_entry_was_changed(tmp_path):
+    built(tmp_path)
+    site.mark_published(tmp_path, "https://example.invalid/a")
+    f = next((tmp_path / "loggbok").glob("gap-*.json"))
+    f.write_text(f.read_text().replace("underkänd", "godkänd"))
+    with pytest.raises(ledger.LedgerShrunkError, match=f.stem):
+        site.build(tmp_path)
+
+
+def test_site_build_stops_when_a_published_entry_was_swapped_for_another(tmp_path):
+    built(tmp_path)
+    site.mark_published(tmp_path, "https://example.invalid/a")
+    gone = next((tmp_path / "loggbok").glob("tv-*.json"))
+    ledger.write_entry(tmp_path / "loggbok", dict(json.loads(gone.read_text()), id="tv-99-ny"))
+    gone.rename(tmp_path / "borta.json")                                     # lika många rader som förut
+    with pytest.raises(ledger.LedgerShrunkError, match=gone.stem):
+        site.build(tmp_path)

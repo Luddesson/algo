@@ -71,6 +71,7 @@ async function main() {
       await page.screenshot({ path: path.join(shots, name + ".png"), fullPage: true });
     };
 
+    const read = (id) => JSON.parse(fs.readFileSync(path.join(dir, "data", id + ".json"), "utf8"));
     await page.goto(base);
     await page.waitForSelector('#app[data-view="oversikt"][data-ready="1"]');
     await fits("översikten");
@@ -84,6 +85,10 @@ async function main() {
       await page.goto(base + href);
       await page.waitForSelector('#app[data-run="' + id + '"][data-ready="1"]');
       await fits(id);
+      const holes = read(id).data.holes || [];
+      if (holes.length && !(await page.textContent("#app")).includes("saknar data")) {
+        fails.push(id + ": rapporten säger inte att " + holes.length + " vardagar saknar data");
+      }
       const trades = await page.$$("button.trade");
       if (!trades.length) {
         empty++;
@@ -134,7 +139,6 @@ async function main() {
 
     // Fältet överst är mintgrönt bara för en körning som klarat grinden: ett underkänt test ska inte se grönt ut.
     // Provdatan har ingen godkänd körning, så samma körning visas en gång till med omdömet utbytt i svaret.
-    const read = (id) => JSON.parse(fs.readFileSync(path.join(dir, "data", id + ".json"), "utf8"));
     const failed = runs.map((href) => href.slice(3)).find((id) => read(id).omdome !== "godkänd");
     if (failed) {
       const field = (p) => p.$eval("section.field", (s) => getComputedStyle(s).backgroundColor);
@@ -147,6 +151,9 @@ async function main() {
       await other.goto(base + "#k-" + failed);
       await other.waitForSelector('#app[data-run="' + failed + '"][data-ready="1"]');
       const mint = await field(other);
+      if (!(await other.textContent("section.field")).includes("utvecklingsdata")) {
+        fails.push(failed + ": en godkänd körning säger inte att omdömet bara gäller utvecklingsdatan");
+      }
       await other.close();
       if (plain === mint) fails.push(failed + ": fältet överst har samma färg (" + plain + ") för en underkänd körning som för en godkänd");
     }

@@ -683,11 +683,18 @@
         : "Regeln gav ingen signal under perioden, så det finns inget att mäta."),
       el("div", { class: "verdict" }, [pill(run.omdome),
         el("span", null, passed === gate.length ? "Klarar alla " + passed + " krav." : "Klarar " + passed + " av " + gate.length + " krav.")]),
+      run.omdome === "godkänd" ? el("p", { class: "small" }, "Godkänd gäller bara utvecklingsdatan, som regeln är " +
+        "framtagen på. Det är inget löfte framåt: slutprovet på den låsta datan återstår.") : null,
       run.not ? el("p", { class: "small" }, "Anteckning: " + run.not) : null]));
 
     if (run.data && run.data.days < 250) {
       out.push(el("p", { class: "caution" }, "Testet bygger på bara " + count(run.data.days, "handelsdag", "handelsdagar") +
         ". Det är för lite för att säga något säkert om regeln."));
+    }
+
+    if (run.data && run.data.holes && run.data.holes.length) {
+      out.push(el("p", { class: "caution" }, count(run.data.holes.length, "vardag", "vardagar") + " i perioden saknar data. " +
+        "En affär dagen efter en sådan lucka kan bygga på ett gap som inte fanns."));
     }
 
     out.push(el("section", null, [

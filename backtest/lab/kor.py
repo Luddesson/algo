@@ -99,9 +99,10 @@ def run(strategy: str, dev_file=DEV_FILE, lab_dir=LAB_DIR, params: dict | None =
     """Kör strategin på utvecklingsfilen. Ger loggboksraden."""
     mod = STRATEGIES[strategy]
     params = dict(params or {})
-    unknown = sorted(set(params) - set(mod.PARAMS))
+    knobs = KNOBS.get(strategy, mod.PARAMS)  # bara rattar som ändrar affärerna: annars räknas en likadan körning som ny
+    unknown = sorted(set(params) - set(knobs))
     if unknown:  # signals() sväljer okända namn, så en felstavning skulle annars köra med standardvärdet
-        raise ValueError(f"Okänd inställning för {strategy}: {', '.join(unknown)}. Finns: {', '.join(mod.PARAMS)}")
+        raise ValueError(f"Okänd inställning för {strategy}: {', '.join(unknown)}. Finns: {', '.join(knobs)}")
     bars = devdata.load(dev_file)  # stoppar om filen innehåller osedd data
     cost = report.COST
     trades = runner.run_strategy(strategy, bars, "utveckling", **params)
@@ -112,6 +113,7 @@ def run(strategy: str, dev_file=DEV_FILE, lab_dir=LAB_DIR, params: dict | None =
     now = now or dt.datetime.now(dt.timezone.utc)
     lab_dir = Path(lab_dir)
     period = {"from": str(bars["date"].min()), "to": str(bars["date"].max())}
+    holes = devdata._holes(set(bars["date"]), bars["date"].min(), bars["date"].max())
     sha = devdata.checksum(dev_file)
 
     run_id = _free_id(ledger.new_id(strategy, now), lab_dir / "loggbok", lab_dir / "resultat")
@@ -130,7 +132,7 @@ def run(strategy: str, dev_file=DEV_FILE, lab_dir=LAB_DIR, params: dict | None =
                nedgang=stats.worst_drawdown(trades, cost),
                varningar={"liten_risk": stats.small_risk(trades, cost)},
                exempel=stats.example_days(trades), affarer=_trade_rows(trades, cost),
-               data=dict(first=period["from"], last=period["to"], days=int(bars["date"].nunique()), sha256=sha),
+               data=dict(first=period["from"], last=period["to"], days=int(bars["date"].nunique()), sha256=sha, holes=holes),
                kod=entry["kod"])
     out = lab_dir / "resultat" / run_id
     (out / "run.json").write_text(ledger.dumps(doc, indent=None), encoding="utf-8")
@@ -145,11 +147,12 @@ def run(strategy: str, dev_file=DEV_FILE, lab_dir=LAB_DIR, params: dict | None =
 def parse_knobs(strategy: str, items: list) -> dict:
     """["trend_days=0"] -> {"trend_days": 0}, med samma typ som standardvärdet."""
     defaults = STRATEGIES[strategy].PARAMS
+    knobs = KNOBS.get(strategy, defaults)
     out = {}
     for item in items:
         name, _, value = item.partition("=")
-        if name not in defaults:
-            raise SystemExit(f"Okänd ratt {name!r} för {strategy}. Finns: {', '.join(defaults)}")
+        if name not in knobs:
+            raise SystemExit(f"Okänd ratt {name!r} för {strategy}. Finns: {', '.join(knobs)}")
         try:
             out[name] = type(defaults[name])(value)
         except ValueError:

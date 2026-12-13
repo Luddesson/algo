@@ -68,9 +68,9 @@ def overview(entries: list, data_meta: dict | None = None, now: dt.datetime | No
     }
 
 
-def _published(lab_dir: Path) -> int:
+def _published(lab_dir: Path) -> dict:
     f = lab_dir / "publicerat.json"
-    return json.loads(f.read_text(encoding="utf-8"))["antal"] if f.exists() else 0
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"antal": 0}
 
 
 def build(lab_dir=LAB_DIR, out_dir=None) -> dict:
@@ -78,7 +78,8 @@ def build(lab_dir=LAB_DIR, out_dir=None) -> dict:
     loggboken har färre rader än när sidan senast publicerades."""
     lab_dir = Path(lab_dir)
     out_dir = Path(out_dir) if out_dir else lab_dir / "sida"
-    ledger.check_not_shrunk(lab_dir / "loggbok", _published(lab_dir))
+    pub = _published(lab_dir)
+    ledger.check_not_shrunk(lab_dir / "loggbok", pub["antal"], pub.get("rader"))
     entries = ledger.read_entries(lab_dir / "loggbok")
     meta_file = lab_dir / "utvecklingsdata.json"
     meta = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file.exists() else None
@@ -111,11 +112,11 @@ def build(lab_dir=LAB_DIR, out_dir=None) -> dict:
 
 
 def mark_published(lab_dir, url: str) -> None:
-    """Antecknar hur många rader loggboken hade när sidan publicerades."""
+    """Antecknar vilka rader loggboken hade när sidan publicerades, med kontrollsumma per rad."""
     lab_dir = Path(lab_dir)
-    n = len(ledger.read_entries(lab_dir / "loggbok"))
-    (lab_dir / "publicerat.json").write_text(ledger.dumps({"antal": n, "url": url, "tid": _stamp(None)}),
-                                             encoding="utf-8")
+    rows = ledger.fingerprints(lab_dir / "loggbok")
+    (lab_dir / "publicerat.json").write_text(
+        ledger.dumps({"antal": len(rows), "url": url, "tid": _stamp(None), "rader": rows}), encoding="utf-8")
 
 
 def main() -> None:

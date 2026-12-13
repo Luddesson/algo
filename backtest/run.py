@@ -29,16 +29,22 @@ PERIODS = {
 OUT_DIR = Path(__file__).resolve().parent.parent / "reports"
 
 
-def check_period(strategy: str, period: str) -> None:
+def check_period(strategy: str, period: str, allow_unseen: bool = False, overrides=None) -> None:
     """Perioden kontroll går in i den osedda datan. Den finns bara för att jämföra
-    den redan fallna ORB-regeln med TradingView, och stoppas för allt annat."""
+    den redan fallna ORB-regeln med TradingView, och stoppas för allt annat, också
+    för orb med ändrade inställningar. Perioden osedd kräver ett uttryckligt ja."""
     if period == "kontroll" and strategy != "orb":
         raise SystemExit("Perioden kontroll går in i den låsta datan från 2025-12-01. "
                          "Den får bara köras med orb, som kontroll mot TradingView.")
+    if period == "kontroll" and overrides:
+        raise SystemExit("Perioden kontroll körs bara med orb-regelns egna inställningar. "
+                         "Ändrade inställningar vore en ny regel på låst data.")
+    if period == "osedd" and not allow_unseen:
+        raise SystemExit("Den osedda perioden är låst. Lägg till --oppna-osedd om du verkligen menar det.")
 
 
-def run_strategy(name: str, bars: pd.DataFrame, period: str, **overrides) -> pd.DataFrame:
-    check_period(name, period)
+def run_strategy(name: str, bars: pd.DataFrame, period: str, allow_unseen: bool = False, **overrides) -> pd.DataFrame:
+    check_period(name, period, allow_unseen, overrides)
     mod = STRATEGIES[name]
     params = {**mod.PARAMS, **overrides}
     sig = mod.signals(bars, **params)  # indikatorer räknas på hela historiken
@@ -72,11 +78,9 @@ def main() -> None:
                    help="fasta punkter per affär; utelämnad = 0,012 %% av priset")
     p.add_argument("--oppna-osedd", action="store_true", help="krävs för perioden osedd")
     a = p.parse_args()
-    check_period(a.strategi, a.period)
-    if a.period == "osedd" and not a.oppna_osedd:
-        raise SystemExit("Den osedda perioden är låst. Lägg till --oppna-osedd om du verkligen menar det.")
+    check_period(a.strategi, a.period, a.oppna_osedd)       # före inläsningen, så att ingen data öppnas i onödan
     bars = rth_bars(load_minutes())
-    trades = run_strategy(a.strategi, bars, a.period)
+    trades = run_strategy(a.strategi, bars, a.period, allow_unseen=a.oppna_osedd)
     cost = report.as_cost(a.kostnad)
     years = report.full_years(period_days(bars, a.period))
     text = report.text_report(a.strategi, a.period, trades, cost, years)
