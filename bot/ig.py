@@ -48,6 +48,26 @@ class IGClient:
         if not cst or not token:
             raise IGError("inloggningen gav inga sessionsnycklar")
         self._tokens = {"CST": cst, "X-SECURITY-TOKEN": token}
+        current = (resp.json() or {}).get("currentAccountId")
+        if self.account_id and current != self.account_id:
+            self._switch_account()
+
+    def _switch_account(self) -> None:
+        """Order läggs på sessionens aktiva konto. Byt till det valda, annars vaktar gränserna fel konto."""
+        resp = self.http.request(
+            "PUT",
+            self.base_url + "/session",
+            json={"accountId": self.account_id, "defaultAccount": False},
+            headers=self._headers(1),
+            params=None,
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            self._tokens = {}
+            raise IGError(f"kunde inte byta till konto {self.account_id} ({resp.status_code}): {_error_code(resp)}")
+        token = resp.headers.get("X-SECURITY-TOKEN")
+        if token:
+            self._tokens["X-SECURITY-TOKEN"] = token
 
     def _request(self, method: str, path: str, version: int, body=None, extra_headers=None, params=None):
         if not self._tokens:

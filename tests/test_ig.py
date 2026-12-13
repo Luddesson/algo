@@ -107,3 +107,26 @@ def test_check_explains_unknown_epic():
     lines = []
     check.run(ig, "FEL", out=lines.append)
     assert any("Välj en epic ur listan" in line for line in lines)
+
+
+def test_login_switches_to_chosen_account_when_another_is_active():
+    http = FakeHTTP([Resp(body={"currentAccountId": "A"}, headers={"CST": "c1", "X-SECURITY-TOKEN": "x1"}), Resp(headers={"X-SECURITY-TOKEN": "x2"}), Resp(body={"positions": []})])
+    ig = IGClient("https://demo/gateway/deal", "KEY", "user", "pw", account_id="B", http=http, sleep=lambda _: None)
+    ig.positions()
+    assert http.calls[1]["method"] == "PUT" and http.calls[1]["url"].endswith("/session")
+    assert http.calls[1]["json"] == {"accountId": "B", "defaultAccount": False}
+    assert http.calls[2]["headers"]["X-SECURITY-TOKEN"] == "x2"
+
+
+def test_login_does_not_switch_when_chosen_account_is_already_active():
+    http = FakeHTTP([Resp(body={"currentAccountId": "B"}, headers={"CST": "c1", "X-SECURITY-TOKEN": "x1"}), Resp(body={"positions": []})])
+    ig = IGClient("https://demo/gateway/deal", "KEY", "user", "pw", account_id="B", http=http, sleep=lambda _: None)
+    ig.positions()
+    assert [c["method"] for c in http.calls] == ["POST", "GET"]
+
+
+def test_failed_account_switch_stops_the_bot_from_trading_on_the_wrong_account():
+    http = FakeHTTP([Resp(body={"currentAccountId": "A"}, headers={"CST": "c1", "X-SECURITY-TOKEN": "x1"}), Resp(412, {"errorCode": "error.switch.accountId-must-be-different"})])
+    ig = IGClient("https://demo/gateway/deal", "KEY", "user", "pw", account_id="B", http=http, sleep=lambda _: None)
+    with pytest.raises(IGError, match="kunde inte byta"):
+        ig.login()
