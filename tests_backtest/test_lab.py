@@ -414,7 +414,7 @@ def test_the_run_file_has_what_the_report_shows(tmp_path):
     assert run["dubbel"]["trades"] == 1 and run["nedgang"] is None
     assert run["varningar"] == {"liten_risk": []} and run["exempel"] == [0]
     assert run["data"] == dict(first="2024-02-05", last="2024-02-06", days=2,
-                               sha256=devdata.checksum(tmp_path / "dev.csv.gz"))
+                               sha256=devdata.checksum(tmp_path / "dev.csv.gz"), holes=[])
     assert run["rattar"]["trend_days"].startswith("Trendfilter") and run["namn"] == "Gapstängning"
     assert run["period"] == {"from": "2024-02-05", "to": "2024-02-06"} and run["ide"] == "gap"
 
