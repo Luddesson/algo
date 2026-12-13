@@ -8,7 +8,7 @@ Data: Dukascopy, USA 100-CFD (USATECHIDXUSD), 1-minutsstaplar, gratis.
 ```
 pip install -r backtest/requirements.txt
 python -m backtest.download --fran 2013-01-01        # en gång, sparas i data/
-python -m backtest.run orb --period kontroll         # jämför med TradingView
+python -m backtest.run orb --period kontroll --kostnad 3   # jämför med TradingView (fasta 3 punkter)
 python -m backtest.run orb --period utveckling
 python -m backtest.run gap --period utveckling     # gapstängning
 python -m pytest tests_backtest              # testerna
@@ -26,9 +26,16 @@ Rapporten skrivs ut och sparas i `reports/` (text + alla affärer som CSV).
 
 ## Grind
 
-Minst 100 affärer, PF minst 1,3 och nedgång högst 15R med 3 punkters kostnad.
-Dessutom PF minst 1,1 med dubbel kostnad (6 punkter) och minst 70 % av hela
-kalenderår plus.
+Minst 100 affärer, PF minst 1,3 och nedgång högst 15R med normal kostnad.
+Dessutom PF minst 1,1 med dubbel kostnad och minst 70 % plusår. Ett kalenderår
+räknas om datan täcker minst tio av dess månader, och ett sådant år utan
+affärer är inte ett plusår.
+
+Kostnaden är 0,012 % av ingångspriset per affär tur och retur, alltså 3 punkter
+när index står i 25 000. Dubbel kostnad är 0,024 %. Den räknas i procent för att
+index stod i ungefär en åttondel 2013, och fasta 3 punkter hade varit åtta
+gånger för dyrt då. `--kostnad 3` ger fasta punkter i stället och används bara
+för kontrollen mot TradingView.
 
 ## Antaganden
 
@@ -36,7 +43,7 @@ kalenderår plus.
 - In på signalstapelns stängning. Stopp och mål från nästa stapel.
 - Träffar en stapel både stopp och mål räknas stopp. Gap förbi stoppet fylls på öppningen.
 - Allt stängs 15:45, eller på sista stapeln en halvdag. Aldrig över natten.
-- Kostnad i punkter per affär tur och retur, dragen från varje affär.
+- Kostnaden dras från varje affär, se Grind.
 
 ## Ny strategi
 

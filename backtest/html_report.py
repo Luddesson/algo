@@ -49,11 +49,12 @@ def _example_days(trades: pd.DataFrame, bars: pd.DataFrame, n: int = 3) -> list:
 
 
 def make_html(name: str, period: str, trades: pd.DataFrame, bars: pd.DataFrame,
-              cost: float = report.COST, note: str = "") -> str:
+              cost=report.COST, note: str = "", years=None) -> str:
+    cost = report.as_cost(cost)
     r = report.r_series(trades, cost).round(2)
     s = report.stats(r)
-    s2 = report.stats(report.r_series(trades, cost * 2))
-    results = report.gate(trades, cost)
+    s2 = report.stats(report.r_series(trades, cost.doubled()))
+    results = report.gate(trades, cost, years)
     passed = all(ok for _, ok, _ in results)
     rows = [dict(date=str(t.date), side="Köp" if t.side == 1 else "Sälj",
                  entry=round(t.entry, 1), exit=round(t.exit, 1), r=float(rr), reason=t.reason,
@@ -72,7 +73,7 @@ def make_html(name: str, period: str, trades: pd.DataFrame, bars: pd.DataFrame,
         "NAME": e(name), "PERIOD": e(period), "SPAN": e(f"{first} till {last}"),
         "NET": f"{s['net_r']:+.1f}R", "PF": e(str(s["pf"])), "N": str(s["trades"]),
         "WIN": e(str(s["win_rate"])), "DD": e(str(s["max_dd"])), "PF2": e(str(s2["pf"])),
-        "COST": f"{cost:g}", "COST2": f"{cost * 2:g}",
+        "COST": e(cost.label()), "COST2": e(cost.doubled().label()),
         "VERDICT": verdict, "VCLASS": "ok" if passed else "no",
         "GATE": gate_html, "NOTE": e(note),
         "DATA": json.dumps(data, ensure_ascii=False).replace("</", "<\\/"),
@@ -123,7 +124,7 @@ svg{display:block;width:100%;overflow:visible}svg text{font:12px Inter,sans-seri
 <div class="top">
  <div class="field">
   <h1>{{NAME}}</h1><p>{{PERIOD}}, {{SPAN}}</p>
-  <div class="big">{{NET}}</div><p>totalt resultat efter {{COST}} punkters kostnad per affär</p>
+  <div class="big">{{NET}}</div><p>totalt resultat efter kostnad ({{COST}} per affär)</p>
   <div class="kpi">
    <div><b>{{N}}</b><span>affärer</span></div><div><b>{{PF}}</b><span>vinstfaktor (PF)</span></div>
    <div><b>{{WIN}} %</b><span>vinnande affärer</span></div><div><b>{{DD}}R</b><span>största nedgång</span></div>
@@ -134,7 +135,7 @@ svg{display:block;width:100%;overflow:visible}svg text{font:12px Inter,sans-seri
 </div>
 <div class="wrap">
 <section><h2>Grinden</h2><p class="note" style="margin:0 0 12px">{{NOTE}}</p><ul class="gate">{{GATE}}</ul>
-<p class="note">Med dubbel kostnad ({{COST2}} punkter): PF {{PF2}}.</p></section>
+<p class="note">Med dubbel kostnad ({{COST2}}): PF {{PF2}}.</p></section>
 <section><h2>Exempeldagar</h2><p class="note" style="margin:0 0 16px">15-minutersstaplar, klockslag i New York-tid (svensk tid är 6 timmar senare). Streckad linje = mål, röd linje = stopp, punkter = in och ut.</p><div class="days" id="days"></div></section>
 <section><h2>Alla affärer</h2><table class="stack"><thead><tr><th>Datum</th><th>Riktning</th><th class="n">In</th><th class="n">Ut</th><th class="n">Resultat</th><th>Stängdes</th></tr></thead><tbody id="rows"></tbody></table></section>
 </div>
