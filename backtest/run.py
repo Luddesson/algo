@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import engine, report
+from . import engine, html_report, report
 from .data import load_minutes, rth_bars
 from .strategies import STRATEGIES
 
@@ -59,6 +59,9 @@ def main() -> None:
     OUT_DIR.mkdir(exist_ok=True)
     trades.to_csv(OUT_DIR / f"{a.strategi}_{a.period}_affarer.csv", index=False)
     (OUT_DIR / f"{a.strategi}_{a.period}.txt").write_text(text + "\n")
+    page = html_report.make_html(a.strategi, a.period, trades, bars, a.kostnad)
+    (OUT_DIR / f"{a.strategi}_{a.period}.html").write_text(page)
+    print(f"Visuell rapport: reports/{a.strategi}_{a.period}.html")
 
 
 if __name__ == "__main__":
