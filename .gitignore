@@ -5,3 +5,5 @@ __pycache__/
 .venv/
 state.json
 bot.log
+data/
+reports/
