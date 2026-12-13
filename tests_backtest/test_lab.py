@@ -1,13 +1,16 @@
 """Tester för Testlabbet (backtest/lab/) och för kostnaden och årsregeln i report.py."""
 import datetime as dt
+import json
+import re
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from backtest import html_report, report
 from backtest.data import NY, rth_bars
 from backtest.download import parse_day
-from backtest.lab import devdata
+from backtest.lab import devdata, ledger
 from test_backtest import encode, make_bars, two_days
 
 # --- kostnad i procent av priset, och regeln om hela år ---
@@ -168,7 +171,6 @@ def test_start_date_skips_older_files(tmp_path):
 
 
 def test_build_writes_the_same_facts_beside_the_file_and_is_repeatable(tmp_path):
-    import json
     (tmp_path / "2025-11-26.bi5").write_bytes(bi5(dt.date(2025, 11, 26), 25000.0))
     (tmp_path / "anteckning.txt").write_text("ingen dagsfil")
     meta = devdata.build(tmp_path, tmp_path / "dev.csv.gz")
@@ -191,3 +193,71 @@ def test_kontroll_period_is_only_for_orb():
     run.check_period("orb", "kontroll")
     with pytest.raises(SystemExit):
         run.run_strategy("gap", gap_day_bars(), "kontroll")
+
+
+# --- loggboken ---
+
+ENTRY = dict(id="gap-20261213-201530", tid="2026-12-13T20:15:30Z", typ="korning", kalla="python",
+             ide="gap", version=0, omdome="underkänd", nyckeltal=dict(trades=13, pf=1.12))
+
+
+def test_ledger_roundtrip_sorted_by_time(tmp_path):
+    ledger.write_entry(tmp_path, dict(ENTRY, id="b", tid="2026-12-13T21:00:00Z"))
+    ledger.write_entry(tmp_path, dict(ENTRY, id="a", tid="2026-12-13T20:00:00Z"))
+    assert [e["id"] for e in ledger.read_entries(tmp_path)] == ["a", "b"]
+    assert ledger.read_entries(tmp_path)[0] == dict(ENTRY, id="a", tid="2026-12-13T20:00:00Z")
+    assert ledger.read_entries(tmp_path / "finns-inte") == []
+
+
+def test_same_id_twice_gets_its_own_file_and_the_first_is_untouched(tmp_path):
+    first = ledger.write_entry(tmp_path, dict(ENTRY))
+    before = (tmp_path / f"{first}.json").read_bytes()
+    second = ledger.write_entry(tmp_path, dict(ENTRY, omdome="godkänd"))
+    assert second == first + "-2" and (tmp_path / f"{first}.json").read_bytes() == before
+    assert len(ledger.read_entries(tmp_path)) == 2
+    assert json.loads((tmp_path / f"{second}.json").read_text())["id"] == second
+    assert ledger.write_entry(tmp_path, dict(ENTRY)) == first + "-3"
+
+
+def test_entry_without_a_required_field_is_refused(tmp_path):
+    e = dict(ENTRY)
+    del e["omdome"]
+    with pytest.raises(ValueError, match="omdome"):
+        ledger.write_entry(tmp_path, e)
+    with pytest.raises(ValueError, match="id"):
+        ledger.write_entry(tmp_path, dict(ENTRY, id="../utanför"))
+    assert ledger.read_entries(tmp_path) == []
+
+
+def test_nan_and_infinity_become_null(tmp_path):
+    i = ledger.write_entry(tmp_path, dict(ENTRY, nyckeltal=dict(pf=float("inf"), win=float("nan"), n=np.int64(3))))
+    assert json.loads((tmp_path / f"{i}.json").read_text())["nyckeltal"] == {"pf": None, "win": None, "n": 3}
+
+
+def test_clean_turns_numpy_and_dates_into_plain_json():
+    got = ledger.clean({"d": dt.date(2025, 1, 2), "t": pd.Timestamp("2025-01-02 09:30", tz=NY),
+                        "f": np.float64(1.5), "b": np.bool_(True), "l": (1, np.nan), 7: None})
+    assert got == {"d": "2025-01-02", "t": "2025-01-02T09:30:00-05:00", "f": 1.5, "b": True, "l": [1, None], "7": None}
+    assert json.dumps(got, allow_nan=False)
+    assert ledger.clean([pd.NaT, None, "text"]) == [None, None, "text"]
+
+
+def test_new_id_is_utc_and_safe_as_a_file_name():
+    swedish = dt.datetime(2026, 12, 13, 21, 15, 30, tzinfo=dt.timezone(dt.timedelta(hours=1)))
+    assert ledger.new_id("gap", swedish) == "gap-20261213-201530"
+    assert re.fullmatch(r"[a-z0-9-]+", ledger.new_id("Gårdags brott/..", swedish))
+
+
+def test_a_ledger_that_shrank_stops_the_build(tmp_path):
+    ledger.write_entry(tmp_path, dict(ENTRY))
+    ledger.check_not_shrunk(tmp_path, 1)
+    ledger.check_not_shrunk(tmp_path, 0)
+    with pytest.raises(ledger.LedgerShrunkError):
+        ledger.check_not_shrunk(tmp_path, 2)
+
+
+def test_a_broken_ledger_file_is_named_not_skipped(tmp_path):
+    ledger.write_entry(tmp_path, dict(ENTRY))
+    (tmp_path / "trasig.json").write_text("{halv")
+    with pytest.raises(ValueError, match="trasig.json"):
+        ledger.read_entries(tmp_path)
