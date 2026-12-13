@@ -154,3 +154,20 @@ def test_live_requires_explicit_phrase():
 def test_short_secret_refused():
     with pytest.raises(ConfigError):
         from_env({**ENV, "WEBHOOK_SECRET": "kort"})
+
+
+def test_rejected_login_exits_with_code_that_the_schedule_does_not_retry(monkeypatch, tmp_path):
+    import bot.app as app_module
+    import bot.ig as ig_module
+
+    monkeypatch.chdir(tmp_path)
+    for key, value in {"IG_API_KEY": "k", "IG_USERNAME": "u", "IG_PASSWORD": "p", "IG_EPIC": "E", "WEBHOOK_SECRET": "x" * 20}.items():
+        monkeypatch.setenv(key, value)
+
+    def rejected(self):
+        raise ig_module.IGError("nekad")
+
+    monkeypatch.setattr(ig_module.IGClient, "login", rejected)
+    with pytest.raises(SystemExit) as exit_info:
+        app_module.main()
+    assert exit_info.value.code == app_module.LOGIN_FAILED_EXIT == 78

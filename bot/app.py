@@ -206,11 +206,14 @@ def run_watchdog(bot: Bot, interval: float = 30.0) -> None:
         time_module.sleep(interval)
 
 
+LOGIN_FAILED_EXIT = 78
+
+
 def main() -> None:
     from waitress import serve
 
     from .config import from_env, load_dotenv
-    from .ig import IGClient
+    from .ig import IGClient, IGError
 
     load_dotenv()
     config = from_env()
@@ -220,7 +223,12 @@ def main() -> None:
         handlers=[logging.FileHandler(config.log_path, encoding="utf-8"), logging.StreamHandler()],
     )
     ig = IGClient(config.base_url, config.api_key, config.username, config.password, config.account_id)
-    ig.login()
+    try:
+        ig.login()
+    except IGError as exc:
+        # Egen felkod så att schemat inte försöker igen: upprepade felaktiga inloggningar kan låsa kontot.
+        logging.error("Startar inte: %s", exc)
+        raise SystemExit(LOGIN_FAILED_EXIT)
     bot = Bot(config, ig, risk.StateStore(config.state_path))
     print(f"Boten kör mot IG {config.environment}. Kontovärde: {ig.equity():.0f}")
     threading.Thread(target=run_watchdog, args=(bot,), daemon=True).start()

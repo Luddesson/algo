@@ -20,6 +20,9 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
   echo "$(date '+%F %T') boten startad (försök $attempt)"
   wait "$child"; code=$?
   [ "$stopping" = 1 ] && break
+  if [ "$code" = 78 ]; then
+    echo "$(date '+%F %T') inloggningen hos IG nekades, försöker inte igen (se bot.log)"; break
+  fi
   echo "$(date '+%F %T') boten avslutades oväntat (kod $code), startar om om 30 sekunder"
   sleep 30 & wait $!
   [ "$stopping" = 1 ] && break
