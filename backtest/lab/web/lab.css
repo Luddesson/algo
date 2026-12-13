@@ -78,9 +78,10 @@ section { display: grid; gap: 12px; }
 
 /* rapporten */
 .back { justify-self: start; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; text-decoration: none; padding: 4px 0; }
-.field { background: var(--field); color: var(--fink); border-radius: 18px; padding: 22px 18px; gap: 8px; }
+.field { background: var(--card); border-radius: 18px; padding: 22px 18px; gap: 8px; }
+.field.ok { background: var(--field); color: var(--fink); }   /* mint bara när grinden är klarad: underkänt ska inte se grönt ut */
 .field .big { font: 700 clamp(56px, 18vw, 88px)/1 var(--display); margin-top: 6px; }
-.field .pill, .field .small { color: var(--fink); }
+.field.ok .pill, .field.ok .small { color: var(--fink); }
 .field .verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .gate { list-style: none; padding: 0; display: grid; }
 .gate li { display: grid; grid-template-columns: 1.4em minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 10px 0;

@@ -56,7 +56,7 @@ async function main() {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     if (!shots) {                     // testet ska inte bero på nätet: sidan ska fungera med systemets typsnitt
-      await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
+      await context.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
     }
     page.on("console", (m) => { if (m.type() === "error") fails.push("konsolen: " + m.text()); });
     page.on("pageerror", (e) => fails.push("fel i sidan: " + e.message));
@@ -131,6 +131,25 @@ async function main() {
     await page.waitForSelector('#app[data-view="saknas"][data-ready="1"]');
     await page.click("a.back");
     await page.waitForSelector('#app[data-view="oversikt"][data-ready="1"]');
+
+    // Fältet överst är mintgrönt bara för en körning som klarat grinden: ett underkänt test ska inte se grönt ut.
+    // Provdatan har ingen godkänd körning, så samma körning visas en gång till med omdömet utbytt i svaret.
+    const read = (id) => JSON.parse(fs.readFileSync(path.join(dir, "data", id + ".json"), "utf8"));
+    const failed = runs.map((href) => href.slice(3)).find((id) => read(id).omdome !== "godkänd");
+    if (failed) {
+      const field = (p) => p.$eval("section.field", (s) => getComputedStyle(s).backgroundColor);
+      await page.goto(base + "#k-" + failed);
+      await page.waitForSelector('#app[data-run="' + failed + '"][data-ready="1"]');
+      const plain = await field(page);
+      const other = await context.newPage();
+      await other.route("**/data/" + failed + ".json", (r) => r.fulfill({
+        status: 200, contentType: TYPES[".json"], body: JSON.stringify(Object.assign(read(failed), { omdome: "godkänd" })) }));
+      await other.goto(base + "#k-" + failed);
+      await other.waitForSelector('#app[data-run="' + failed + '"][data-ready="1"]');
+      const mint = await field(other);
+      await other.close();
+      if (plain === mint) fails.push(failed + ": fältet överst har samma färg (" + plain + ") för en underkänd körning som för en godkänd");
+    }
 
     if (shots && runs.length) {       // samma sidor i mörkt läge, bara för ögat
       await page.emulateMedia({ colorScheme: "dark" });

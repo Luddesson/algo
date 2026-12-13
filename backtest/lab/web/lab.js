@@ -674,7 +674,7 @@
     var twice = run.dubbel || {};
     var passed = gate.filter(function (g) { return g.ok; }).length;
 
-    out.push(el("section", { class: "field" }, [
+    out.push(el("section", { class: run.omdome === "godkänd" ? "field ok" : "field" }, [
       el("p", { class: "small" }, "Körd " + whenText(run.tid)),
       el("h1", { tabindex: "-1" }, run.namn || run.ide),
       el("p", null, periodText(run.period) + (run.data ? ", " + count(run.data.days, "handelsdag", "handelsdagar") : "")),
