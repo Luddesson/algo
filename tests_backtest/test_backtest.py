@@ -171,7 +171,7 @@ def test_gap_down_buys_and_targets_yesterdays_close():
     assert len(trades) == 1
     t = trades.iloc[0]
     assert t.side == 1 and t.entry == 99.4
-    assert t.target == 100.0 and t.stop == pytest.approx(99.0)
+    assert t.target == 100.0 and t.stop == pytest.approx(98.9)  # gap 0,5 under ingången 99,4
     assert t.reason == "mål" and t.exit == 100.0
 
 
