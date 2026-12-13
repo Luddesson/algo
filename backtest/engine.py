@@ -4,6 +4,8 @@ stopp och mål från nästa stapel, tvångsstängning på eftermiddagen.
 Strategin lämnar en tabell med kolumnerna:
   long_sig, short_sig  (bool)  signal på stapelns stängning
   long_stop, short_stop (float) stoppnivå om signalen tas
+  long_target, short_target (float, valfria) fast målnivå; saknas de, eller
+                        är de tomma, blir målet target_r gånger risken
 Motorn räknar resten. Resultatet är en lista affärer i punkter; kostnad och
 R räknas i report.py så att samma affärer kan testas med olika kostnad.
 
@@ -85,13 +87,16 @@ def run(bars: pd.DataFrame, target_r: float = 2.0, max_trades_per_day: int = 2,
 
         if count >= max_trades_per_day or last_of_day or close_min >= FLAT_MIN:
             continue
-        for side, sig, stop_col in ((1, "long_sig", "long_stop"), (-1, "short_sig", "short_stop")):
+        for side, sig, stop_col, tgt_col in ((1, "long_sig", "long_stop", "long_target"),
+                                             (-1, "short_sig", "short_stop", "short_target")):
             if row[sig]:
                 entry, stop = row["close"], row[stop_col]
                 dist = (entry - stop) * side
-                if dist > 0:
-                    pos = dict(side=side, entry=entry, stop=stop,
-                               target=entry + side * target_r * dist, entry_time=ts)
+                target = row[tgt_col] if tgt_col in row.index else float("nan")
+                if pd.isna(target):
+                    target = entry + side * target_r * dist
+                if dist > 0 and (target - entry) * side > 0:
+                    pos = dict(side=side, entry=entry, stop=stop, target=target, entry_time=ts)
                     count += 1
                 break
     cols = list(Trade.__dataclass_fields__) + ["risk_pts", "pts"]

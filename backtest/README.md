@@ -10,6 +10,7 @@ pip install -r backtest/requirements.txt
 python -m backtest.download --fran 2013-01-01        # en gång, sparas i data/
 python -m backtest.run orb --period kontroll         # jämför med TradingView
 python -m backtest.run orb --period utveckling
+python -m backtest.run gap --period utveckling     # gapstängning
 python -m pytest tests_backtest              # testerna
 ```
 
@@ -41,4 +42,5 @@ kalenderår plus.
 
 Lägg en fil i `backtest/strategies/` med `PARAMS` och `signals(bars, **params)`
 som sätter `long_sig`, `short_sig`, `long_stop`, `short_stop`, och registrera
-den i `strategies/__init__.py`. Se `orb.py`.
+den i `strategies/__init__.py`. Se `orb.py`. Vill strategin ha ett fast mål
+(t.ex. gårdagens stängning) sätter den också `long_target`/`short_target`, se `gap.py`.
