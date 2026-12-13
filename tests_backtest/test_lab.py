@@ -2,6 +2,9 @@
 import datetime as dt
 import json
 import re
+import shutil
+import subprocess
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -10,7 +13,7 @@ import pytest
 from backtest import html_report, report
 from backtest.data import NY, rth_bars
 from backtest.download import parse_day
-from backtest.lab import devdata, historik, kor, ledger, stats
+from backtest.lab import devdata, historik, kor, ledger, site, stats
 from test_backtest import encode, make_bars, two_days
 
 # --- kostnad i procent av priset, och regeln om hela år ---
@@ -353,6 +356,19 @@ def gap_lab(tmp_path, note="", **params):
     return kor.run("gap", dev, tmp_path, params=params, note=note, now=now, commit="abc1234")
 
 
+def three_year_bars():
+    """Tre par av dagar, ett per år. 2023 och 2025 stängs gapet (vinst), 2024 går affären till stoppet."""
+    flat = [(100.0, 100.1, 99.9, 100.0)] * 26
+    win = [(99.5, 99.6, 99.3, 99.4)] + [(99.4, 99.6, 99.3, 99.5)] * 4 + [(99.5, 100.2, 99.5, 100.1)] * 21
+    loss = [(99.5, 99.6, 99.3, 99.4)] + [(99.4, 99.5, 98.7, 98.8)] * 25
+    days = [("2023-02-06", flat), ("2023-02-07", win), ("2024-02-05", flat), ("2024-02-06", loss),
+            ("2025-02-04", flat), ("2025-02-05", win)]
+    bars = pd.concat([make_bars(rows, day=day, start="09:30") for day, rows in days])
+    bars = bars[["open", "high", "low", "close", "date"]]
+    bars["volume"] = 1.0
+    return bars
+
+
 def run_file(tmp_path, entry):
     return json.loads((tmp_path / "resultat" / entry["id"] / "run.json").read_text())
 
@@ -448,3 +464,123 @@ def test_history_is_seeded_once(tmp_path):
     assert [r["ide"] for r in rows] == ["orb"] * 3 + ["rekyl", "gardagsbrott"] + ["trenddiagnos"] * 2
     assert rows[0]["nyckeltal"] == dict(trades=182, pf=1.11, net_r=5.5, max_dd=13.1, win_rate=None)
     assert all(r["namn"] and r["test"] for r in rows) and rows[3]["lardom"]
+
+
+# --- sidan ---
+
+
+def built(tmp_path, note=""):
+    entry = gap_lab(tmp_path, note=note, trend_days=0)
+    historik.seed(tmp_path / "loggbok")
+    return entry, site.build(tmp_path), tmp_path / "sida"
+
+
+def inline_json(html):
+    return re.search(r'<script id="lab-data" type="application/json">(.*?)</script>', html, re.S).group(1)
+
+
+def test_site_has_one_page_with_the_overview_inline_and_run_files_beside_it(tmp_path):
+    entry, summary, out = built(tmp_path)
+    html = (out / "index.html").read_text()
+    assert html.startswith("<!DOCTYPE html>") and "<title>Testlabbet</title>" in html and 'name="claude:search"' in html
+    data = json.loads(inline_json(html))
+    assert [i["ide"] for i in data["ideer"]] == ["gap"] and data["ideer"][0]["korningar"][0]["id"] == entry["id"]
+    assert sorted(u["ide"] for u in data["underkanda"]) == ["gardagsbrott", "orb", "rekyl", "trenddiagnos"]
+    assert data["last"] == {"fran": "2025-12-01", "slutprov": 0} and data["antal"] == 8
+    assert json.loads((out / "data" / f"{entry['id']}.json").read_text())["id"] == entry["id"]
+    assert (out / "data" / f"{entry['id']}-dagar-2024.json").exists()
+    assert "{{" not in html and "NaN" not in html and "/*CSS*/" not in html and "/*JS*/" not in html
+    assert summary == {"antal": 8, "filer": 3}
+    assert sorted(str(f.relative_to(out)) for f in out.rglob("*") if f.is_file()) == [
+        f"data/{entry['id']}-dagar-2024.json", f"data/{entry['id']}.json", "index.html"]
+
+
+def test_overview_counts_versions_and_settings_and_puts_the_newest_run_first():
+    period = {"from": "2025-01-02", "to": "2025-02-14"}
+
+    def row(i, tid, **kw):
+        return {**ENTRY, "id": i, "tid": tid, "namn": "Gapstängning", "installningar": dict(min_gap=0.15),
+                "period": period, "not": "", **kw}
+
+    entries = [row("gap-1", "2026-12-13T20:00:00Z"), row("gap-3", "2026-12-14T07:00:00Z"),
+               row("gap-2", "2026-12-14T08:00:00Z", installningar=dict(min_gap=0.2), omdome="godkänd")]
+    meta = dict(first="2025-01-02", last="2025-02-14", days=30, bars=780, holes=[], sha256="x")
+    ov = site.overview(entries, meta, now=dt.datetime(2026, 12, 14, 9, 0, tzinfo=dt.timezone.utc))
+    idea = ov["ideer"][0]
+    assert [k["id"] for k in idea["korningar"]] == ["gap-2", "gap-3", "gap-1"]
+    assert (idea["ide"], idea["namn"], idea["versioner"], idea["installningar"], idea["senaste"]) == (
+        "gap", "Gapstängning", 1, 2, "godkänd")
+    assert idea["korningar"][0] == {"id": "gap-2", "tid": "2026-12-14T08:00:00Z", "period": period, "trades": 13,
+                                    "pf": 1.12, "net_r": None, "omdome": "godkänd", "not": ""}
+    assert ov["byggd"] == "2026-12-14T09:00:00Z" and ov["data"] == meta and ov["underkanda"] == [] and ov["antal"] == 3
+
+
+def test_overview_groups_the_old_tests_by_idea_in_the_order_they_were_made():
+    ov = site.overview(historik.ENTRIES)
+    assert [u["ide"] for u in ov["underkanda"]] == ["orb", "rekyl", "gardagsbrott", "trenddiagnos"]
+    orb = ov["underkanda"][0]
+    assert (orb["namn"], orb["kalla"], orb["period"]) == ("ORB med EMA 200", "tradingview",
+                                                          {"from": "2025-06-02", "to": "2026-06-30"})
+    assert [t["test"] for t in orb["tester"]] == ["Grundregeln", "Öppningsintervall 15 minuter",
+                                                  "Stopp i mitten av intervallet"]
+    assert orb["tester"][0] == dict(test="Grundregeln", trades=182, pf=1.11, net_r=5.5, max_dd=13.1, win_rate=None)
+    assert orb["lardom"].startswith("Stoppen blev") and ov["ideer"] == [] and ov["data"] is None
+
+
+def test_text_from_the_ledger_cannot_break_out_of_the_page(tmp_path):
+    entry, summary, out = built(tmp_path, note='</script><script>alert(1)</script><!--')
+    html = (out / "index.html").read_text()
+    assert html.count("<script>alert(1)") == 0 and "<" not in inline_json(html)
+    assert json.loads(inline_json(html))["ideer"][0]["korningar"][0]["not"] == '</script><script>alert(1)</script><!--'
+
+
+def test_site_build_stops_when_the_ledger_shrank(tmp_path):
+    built(tmp_path)
+    (tmp_path / "publicerat.json").write_text(json.dumps({"antal": 9}))
+    with pytest.raises(ledger.LedgerShrunkError):
+        site.build(tmp_path)
+
+
+def test_mark_published_records_the_count(tmp_path):
+    built(tmp_path)
+    site.mark_published(tmp_path, "https://example.invalid/a")
+    done = json.loads((tmp_path / "publicerat.json").read_text())
+    assert done["antal"] == 8 and done["url"] == "https://example.invalid/a" and done["tid"].endswith("Z")
+    site.build(tmp_path)                                                     # lika många rader: bygget går igenom
+
+
+def test_site_build_names_a_run_whose_result_files_are_gone(tmp_path):
+    entry, _, _ = built(tmp_path)
+    shutil.rmtree(tmp_path / "resultat" / entry["id"])
+    with pytest.raises(FileNotFoundError, match=entry["id"]):
+        site.build(tmp_path)
+
+
+def test_a_rebuild_drops_files_from_the_previous_build(tmp_path):
+    _, _, out = built(tmp_path)
+    (out / "data" / "gammal.json").write_text("{}")
+    site.build(tmp_path)
+    assert not (out / "data" / "gammal.json").exists()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="kräver node")
+def test_the_pages_work_in_a_phone_sized_browser(tmp_path):
+    """Öppnar översikten och varje körning i 390 px bredd: inga fel i konsolen,
+    ingen sidledsrullning, prisgrafen ritas, en körning utan affärer säger det,
+    och en körning över flera år får staplar per år och ett hopfällt år i taget."""
+    gap_lab(tmp_path, note="Med affär", trend_days=0)
+    gap_lab(tmp_path, note="Utan affärer", trend_days=3)
+    devdata.save(three_year_bars(), tmp_path / "tre-ar.csv.gz")
+    later = dt.datetime(2026, 12, 14, 8, 0, tzinfo=dt.timezone.utc)
+    three = kor.run("gap", tmp_path / "tre-ar.csv.gz", tmp_path, params=dict(trend_days=0), note="Tre år", now=later,
+                    commit="abc1234")
+    years = run_file(tmp_path, three)["ar"]
+    assert [(y["ar"], y["net_r"] > 0) for y in years] == [(2023, True), (2024, False), (2025, True)]
+    historik.seed(tmp_path / "loggbok")
+    site.build(tmp_path)
+    smoke = Path(__file__).with_name("lab_smoke.js")
+    done = subprocess.run(["node", str(smoke), str(tmp_path / "sida")], capture_output=True, text=True, timeout=180)
+    if done.returncode == 77:
+        pytest.skip("playwright finns inte här")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "3 körningar" in done.stdout and "utan affärer: 1" in done.stdout and "med flera år: 1" in done.stdout
