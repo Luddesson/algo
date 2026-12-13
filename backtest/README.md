@@ -70,14 +70,16 @@ Filerna ligger i `/mnt/project-files/algo-bot/testlabbet/` (byts med `TESTLABBET
 | `loggbok/<id>.json` | en fil per körning, skrivs en gång och ändras aldrig |
 | `resultat/<id>/` | körningens siffror, affärer och staplarna för dagar med affär |
 | `sida/` | det som publiceras: `index.html` och `data/` |
-| `publicerat.json` | hur många rader loggboken hade vid senaste publiceringen |
+| `publicerat.json` | vilka rader loggboken hade vid senaste publiceringen, med en kontrollsumma per rad |
 
 Det här håller koden:
 
 - Utvecklingsfilen slutar 2025-11-30. Dagsfiler efter det öppnas inte, och en
   fil som ändå innehåller senare datum går inte att läsa in.
 - Varje körning hamnar i loggboken, också de dåliga. Bygget av sidan stoppar om
-  loggboken har färre rader än vid senaste publiceringen.
+  en rad som fanns vid senaste publiceringen är borta eller ändrad.
+- Perioden `osedd` stoppas i `run_strategy` utan ett uttryckligt ja, inte bara i kommandot.
+- Grinden bedöms på exakta tal och visas avrundad.
 - Perioden `kontroll` går bara att köra med `orb`, för jämförelsen mot TradingView.
 
 Det här får den som flyttar data hålla: rådata från 2025-12-01 och framåt
