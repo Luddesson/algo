@@ -10,7 +10,7 @@ import pytest
 from backtest import html_report, report
 from backtest.data import NY, rth_bars
 from backtest.download import parse_day
-from backtest.lab import devdata, ledger
+from backtest.lab import devdata, ledger, stats
 from test_backtest import encode, make_bars, two_days
 
 # --- kostnad i procent av priset, och regeln om hela år ---
@@ -261,3 +261,80 @@ def test_a_broken_ledger_file_is_named_not_skipped(tmp_path):
     (tmp_path / "trasig.json").write_text("{halv")
     with pytest.raises(ValueError, match="trasig.json"):
         ledger.read_entries(tmp_path)
+
+
+# --- mått för rapporten ---
+
+
+def trades_df(rs, start="2025-01-02", entry=25000.0, risk=100.0):
+    """Affärer med givna R före kostnad, en per handelsdag."""
+    days = pd.bdate_range(start, periods=len(rs)).date
+    return pd.DataFrame({"date": days, "side": [1, -1] * (len(rs) // 2) + [1] * (len(rs) % 2),
+                         "entry": entry, "risk_pts": risk, "pts": [r * risk for r in rs],
+                         "reason": ["mål" if r > 0 else "stopp" for r in rs]})
+
+
+FREE = report.Cost(rate=0.0)
+
+
+def test_equity_and_worst_drawdown():
+    t = trades_df([1.0, -1.0, -1.0, 2.0, -0.5])
+    assert [p["sum"] for p in stats.equity(t, FREE)] == [1.0, 0.0, -1.0, 1.0, 0.5]
+    assert stats.equity(t, FREE)[2] == {"date": "2025-01-06", "r": -1.0, "sum": -1.0}
+    assert stats.worst_drawdown(t, FREE) == {"from": "2025-01-02", "to": "2025-01-06", "depth": 2.0}
+    assert stats.worst_drawdown(trades_df([-1.0, 1.0]), FREE) == {"from": None, "to": "2025-01-02", "depth": 1.0}
+    assert stats.worst_drawdown(trades_df([1.0, 1.0]), FREE) is None
+    assert stats.worst_drawdown(trades_df([]), FREE) is None and stats.equity(trades_df([]), FREE) == []
+
+
+def test_worst_drawdown_starts_at_the_last_touch_of_the_peak():
+    t = trades_df([1.0, -1.0, 1.0, -2.0])                                    # toppen 1,0 nås två gånger
+    assert stats.worst_drawdown(t, FREE) == {"from": "2025-01-06", "to": "2025-01-07", "depth": 2.0}
+    assert stats.worst_drawdown(t, FREE)["depth"] == report.stats(report.r_series(t, FREE))["max_dd"]
+
+
+def test_pf_span_is_repeatable_and_brackets_the_measured_pf():
+    rng = np.random.default_rng(1)
+    t = trades_df(list(np.where(rng.random(300) < 0.56, 1.0, -1.0)))
+    lo, hi = stats.pf_span(t, FREE)
+    assert (lo, hi) == stats.pf_span(t, FREE)
+    assert lo < report.stats(report.r_series(t, FREE))["pf"] < hi and 0.9 < lo < hi < 1.9
+
+
+def test_pf_span_draws_whole_days_not_single_trades():
+    one_a_day = trades_df([1.0, -1.0] * 100)
+    paired = one_a_day.copy()
+    paired["date"] = np.repeat(pd.bdate_range("2025-01-02", periods=100).date, 2)   # vinst och förlust samma dag
+    assert stats.pf_span(paired, FREE) == (1.0, 1.0)                         # varje dag går jämnt ut
+    lo, hi = stats.pf_span(one_a_day, FREE)
+    assert lo < 0.9 and hi > 1.1
+
+
+def test_pf_span_is_missing_when_it_cannot_be_computed():
+    assert stats.pf_span(trades_df([1.0]), FREE) == (None, None)            # en handelsdag
+    assert stats.pf_span(trades_df([1.0, 2.0, 1.5]), FREE) == (None, None)   # inga förluster
+    assert stats.pf_span(trades_df([]), FREE) == (None, None)
+
+
+def test_split_by_side_and_reason():
+    t = trades_df([1.0, -1.0, 2.0, -1.0])
+    side = {row["label"]: row for row in stats.split(t, FREE, "side")}
+    assert side["Köp"]["net_r"] == 3.0 and side["Sälj"]["net_r"] == -2.0 and side["Köp"]["trades"] == 2
+    assert [row["label"] for row in stats.split(t, FREE, "reason")] == ["mål", "stopp"]
+    assert sorted(side["Köp"]) == ["label", "net_r", "pf", "trades", "win_rate"]
+    assert stats.split(trades_df([]), FREE, "side") == []
+
+
+def test_small_risk_flags_trades_with_stop_under_ten_costs():
+    t = trades_df([1.0, 1.0])
+    t["risk_pts"] = [20.0, 40.0]                                             # kostnad 3 p vid 25 000
+    assert stats.small_risk(t) == [0]
+    assert stats.small_risk(t, report.Cost(points=5.0)) == [0, 1]
+
+
+def test_example_days_are_seeded_and_sorted():
+    t = trades_df([1.0] * 10)
+    assert stats.example_days(t) == stats.example_days(t) and len(stats.example_days(t)) == 3
+    assert stats.example_days(t) == sorted(stats.example_days(t))
+    assert stats.example_days(trades_df([1.0, 1.0])) == [0, 1]
+    assert stats.example_days(trades_df([])) == []
