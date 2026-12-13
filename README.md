@@ -26,10 +26,9 @@ Boten lyssnar på `127.0.0.1:8787`. För att TradingView ska nå den behövs en 
 
 ## Kontrollera på demokontot innan första order
 
-Tre värden i `.env` är antaganden tills de är bekräftade hos IG:
+Bekräftat mot IG demo 2026-12-13: `IG_EPIC=IX.D.NASDAQ.IEE.IP` (US Tech 100 Cash, 1 dollar per punkt), minsta storlek 0,2 och minsta stoppavstånd 4 punkter. Kvar att bekräfta:
 
-- `IG_EPIC`: marknadens kod för US Tech 100 med 1 dollar per punkt.
-- `MIN_SIZE` och `SIZE_STEP`: minsta storlek och minsta steg.
+- `SIZE_STEP`: satt till 0,2 (samma som minsta storlek) tills en demoorder visar vilket steg IG godtar.
 - `SEK_PER_POINT`: en punkt är 1 dollar, så värdet följer dollarkursen.
 
 Stängning av positioner skickas som `POST` med rubriken `_method: DELETE`. Det ska också bekräftas med en riktig demoorder.
