@@ -400,7 +400,8 @@ def test_the_ledger_entry_says_what_was_run(tmp_path):
 
 def test_the_run_file_has_what_the_report_shows(tmp_path):
     run = run_file(tmp_path, gap_lab(tmp_path, trend_days=0))
-    assert run["affarer"] == [dict(date="2024-02-06", side=1, b_in="09:30", t_in="09:45", b_out="10:45", t_out="11:00",
+    assert run["affarer"] == [dict(date="2024-02-06", d_out="2024-02-06", side=1, b_in="09:30", t_in="09:45",
+                                   b_out="10:45", t_out="11:00",
                                    entry=99.4, exit=100.0, stop=98.9, target=100.0, risk=0.5, r=1.18, sum=1.18,
                                    reason="mål")]
     assert run["kostnad"] == {"text": "0,012 % av priset", "dubbel": "0,024 % av priset"}

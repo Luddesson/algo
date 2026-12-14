@@ -345,7 +345,7 @@
   /* ---------- en dag med en affär ---------- */
 
   function dayChart(bars, a, ro) {
-    var n = bars.length, marks = [a.entry, a.exit];
+    var n = bars.length, marks = closedLater(a) ? [a.entry] : [a.entry, a.exit];
     if (has(a.stop)) marks.push(a.stop);
     if (has(a.target)) marks.push(a.target);
     var lo = Math.min.apply(null, bars.map(function (b) { return b[3]; }).concat(marks));
@@ -353,8 +353,8 @@
     if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
     var pad = (hi - lo) * 0.09;
     lo -= pad; hi += pad;
-    var iIn = -1, iOut = -1;
-    bars.forEach(function (b, i) { if (b[0] === a.b_in) iIn = i; if (b[0] === a.b_out) iOut = i; });
+    var iIn = -1, iOut = -1, later = closedLater(a);   // stängd en senare dag: utgången hör inte hemma i den här grafen
+    bars.forEach(function (b, i) { if (b[0] === a.b_in) iIn = i; if (b[0] === a.b_out && !later) iOut = i; });
     var step = n > 1 ? minutes(bars[1][0]) - minutes(bars[0][0]) : 15;
     var hint = "Dra över grafen för att läsa av varje kvart.";
 
@@ -365,7 +365,7 @@
       function y(p) { return Tp + (hi - p) / (hi - lo) * ph; }
       var svg = sv("svg", { class: "dagbild", viewBox: "0 0 " + W + " " + H, role: "img", tabindex: "0",
         "aria-label": "Prisgraf för " + dateText(a.date) + ". " + (a.side > 0 ? "Köp" : "Sälj") + " in " + a.t_in + " på " +
-          num(a.entry, 2) + ", ut " + a.t_out + " på " + num(a.exit, 2) + ". Piltangenterna går från kvart till kvart." });
+          num(a.entry, 2) + ", ut " + outWhen(a) + " på " + num(a.exit, 2) + ". Piltangenterna går från kvart till kvart." });
       var mark = sv("rect", { class: "pick", visibility: "hidden", y: Tp, width: band, height: ph });
       svg.appendChild(mark);
       svg.appendChild(sv("line", { class: "grid", x1: L, x2: L + pw, y1: Tp + ph, y2: Tp + ph }));
@@ -398,11 +398,11 @@
         svg.appendChild(sv("rect", { class: "ljus " + dir, x: x(i) - bw / 2, y: top, width: bw, height: Math.max(1.5, bottom - top), rx: 1 }));
       });
 
-      if (iIn >= 0 && iOut >= 0) {     // in är en fylld punkt, ut en ihålig, med en tunn linje emellan
-        var x1 = x(iIn), y1 = y(a.entry), x2 = x(iOut), y2 = y(a.exit);
-        svg.appendChild(sv("line", { class: "path", x1: x1, y1: y1, x2: x2, y2: y2 }));
+      if (iIn >= 0) {                  // in är en fylld punkt, ut en ihålig, med en tunn linje emellan
+        var x1 = x(iIn), y1 = y(a.entry);
+        if (iOut >= 0) svg.appendChild(sv("line", { class: "path", x1: x1, y1: y1, x2: x(iOut), y2: y(a.exit) }));
         svg.appendChild(sv("circle", { class: "dot", cx: x1, cy: y1, r: 4.5 }));
-        svg.appendChild(sv("circle", { class: "dot open", cx: x2, cy: y2, r: 4.5 }));
+        if (iOut >= 0) svg.appendChild(sv("circle", { class: "dot open", cx: x(iOut), cy: y(a.exit), r: 4.5 }));
       }
 
       var hit = sv("rect", { class: "hit", x: 0, y: 0, width: L + pw + 4, height: H });
@@ -587,9 +587,12 @@
     return sv("svg", { class: "key", viewBox: "0 0 12 12", "aria-hidden": "true" },
       sv("circle", { class: "dot" + (open ? " open" : ""), cx: 6, cy: 6, r: 4 }));
   }
+  function closedLater(a) { return !!a.d_out && a.d_out !== a.date; }
+  function outWhen(a) { return closedLater(a) ? dateText(a.d_out) + " kl. " + a.t_out : a.t_out; }
   function tradeLine(a) {
     return [key(false), " " + (a.side > 0 ? "Köp" : "Sälj") + " in " + a.t_in + ", ", key(true),
-      " ut " + a.t_out + " " + (EXIT[a.reason] || a.reason) + ": " + rText(a.r, 2) + "."];
+      " ut " + outWhen(a) + " " + (EXIT[a.reason] || a.reason) + ": " + rText(a.r, 2) + "." +
+      (closedLater(a) ? " Grafen visar bara köpdagen." : "")];
   }
   function dayFigure(run, a) {
     return el("figure", null, [
@@ -601,7 +604,7 @@
     return el("div", { class: "panel" }, [
       el("p", { class: "small" }, cap(weekday(a.date)) + " " + dateText(a.date) + ", affär " + (i + 1) + " av " + run.affarer.length + "."),
       el("dl", { class: "kv" }, [
-        fact([key(false), " In " + a.t_in], num(a.entry, 2)), fact([key(true), " Ut " + a.t_out], num(a.exit, 2)),
+        fact([key(false), " In " + a.t_in], num(a.entry, 2)), fact([key(true), " Ut " + outWhen(a)], num(a.exit, 2)),
         fact("Mål", has(a.target) ? num(a.target, 2) : "inget"), fact("Stopp", has(a.stop) ? num(a.stop, 2) : "inget"),
         fact("Risk", num(a.risk, 2) + " punkter"), fact("Summa efter", rText(a.sum, 2))]),
       dayBox(run, a)]);
