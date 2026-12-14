@@ -47,8 +47,11 @@ def run_strategy(name: str, bars: pd.DataFrame, period: str, allow_unseen: bool 
     check_period(name, period, allow_unseen, overrides)
     mod = STRATEGIES[name]
     params = {**mod.PARAMS, **overrides}
-    sig = mod.signals(bars, **params)  # indikatorer räknas på hela historiken
-    trades = engine.run(sig, target_r=params["target_r"], max_trades_per_day=params["max_trades"])
+    if hasattr(mod, "run"):  # regler som ligger kvar över natten har en egen motor
+        trades = mod.run(bars, **params)
+    else:
+        sig = mod.signals(bars, **params)  # indikatorer räknas på hela historiken
+        trades = engine.run(sig, target_r=params["target_r"], max_trades_per_day=params["max_trades"])
     start, end = PERIODS[period]
     d = pd.to_datetime(trades["date"])
     if start:

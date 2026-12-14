@@ -18,11 +18,14 @@ from .. import report, run as runner
 from ..strategies import STRATEGIES
 from . import DEV_FILE, LAB_DIR, devdata, ledger, stats
 
-NAMES = {"gap": "Gapstängning", "orb": "ORB med EMA 200"}
+NAMES = {"gap": "Gapstängning", "orb": "ORB med EMA 200", "svaghet": "Köp svaghet i upptrend"}
 # De rattar som faktiskt styr regeln, med ord som går att läsa på sidan.
 KNOBS = {
     "gap": {"min_gap": "Minsta gap, procent", "max_gap": "Största gap, procent",
             "trend_days": "Trendfilter, antal dagar (0 = av)"},
+    "svaghet": {"down_days": "Nedgångsdagar i rad före köp", "trend_days": "Trendfilter, antal dagar (0 = av)",
+                "atr_stop": "Stopp, gånger dagsvolatiliteten (ATR 10)", "max_days": "Högst antal dagar i affären",
+                "overnight_pct": "Finansiering per natt, procent av priset"},
     "orb": {"range_min": "Öppningsintervall, minuter", "ema_len": "EMA-längd",
             "target_r": "Mål i R", "max_trades": "Högst antal affärer per dag"},
 }
