@@ -1,3 +1,3 @@
-from . import gap, orb
+from . import gap, orb, svaghet
 
-STRATEGIES = {"orb": orb, "gap": gap}
+STRATEGIES = {"orb": orb, "gap": gap, "svaghet": svaghet}
