@@ -155,6 +155,24 @@ async function main() {
         fails.push(failed + ": en godkänd körning säger inte att omdömet bara gäller utvecklingsdatan");
       }
       await other.close();
+      // En affär som ligger över natten: utgången hör till en senare dag och ska inte ritas i köpdagens graf.
+      const withTrades = runs.map((href) => href.slice(3)).find((id) => read(id).affarer.length);
+      if (withTrades) {
+        const late = await context.newPage();
+        const doc = read(withTrades);
+        doc.affarer[doc.affarer.length - 1].d_out = "2031-03-04";
+        await late.route("**/data/" + withTrades + ".json", (r) => r.fulfill({
+          status: 200, contentType: TYPES[".json"], body: JSON.stringify(doc) }));
+        await late.goto(base + "#k-" + withTrades);
+        await late.waitForSelector('#app[data-run="' + withTrades + '"][data-ready="1"]');
+        const rows = await late.$$("button.trade");
+        await rows[rows.length - 1].click();
+        await late.waitForSelector(".panel svg.dagbild rect.ljus");
+        if (!(await late.textContent(".panel")).includes("4 mar 2031")) fails.push(withTrades + ": en affär över natten visar inte vilken dag den stängdes");
+        if (await late.$(".panel svg.dagbild .dot.open")) fails.push(withTrades + ": utgången ritas i köpdagens graf fast affären stängdes en senare dag");
+        if (!(await late.$(".panel svg.dagbild .dot"))) fails.push(withTrades + ": ingången ritas inte för en affär över natten");
+        await late.close();
+      }
       if (plain === mint) fails.push(failed + ": fältet överst har samma färg (" + plain + ") för en underkänd körning som för en godkänd");
     }
 

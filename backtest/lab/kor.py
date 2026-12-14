@@ -62,7 +62,7 @@ def _free_id(base: str, ledger_dir: Path, results: Path) -> str:
 
 def _trade_rows(trades: pd.DataFrame, cost) -> list:
     r = report.r_series(trades, cost)
-    return [dict(date=str(t.date), side=int(t.side),
+    return [dict(date=str(t.date), d_out=str(t.exit_time.date()), side=int(t.side),  # d_out: en affär kan ligga över natten
                  b_in=t.entry_time.strftime("%H:%M"), t_in=_end(t.entry_time),
                  b_out=t.exit_time.strftime("%H:%M"), t_out=_end(t.exit_time),
                  entry=round(t.entry, 2), exit=round(t.exit, 2), stop=round(t.stop, 2), target=round(t.target, 2),
